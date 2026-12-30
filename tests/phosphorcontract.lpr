@@ -251,6 +251,15 @@ end;
 
 { Run the host in the work directory and remember what for, so a failure block
   can name the command that produced it without every caller repeating itself. }
+{ Without GTK's own words, on a desktop whose theme names a module that is not installed
+  (Ubuntu 26.04, 2026-12-30). They are not the host's. }
+function Heard(const AResult: TRunResult): TRunResult;
+begin
+  Result := AResult;
+  while Pos('Gtk-Message: ', Result.StdErr) = 1 do
+    Delete(Result.StdErr, 1, Pos(#10, Result.StdErr + #10));
+end;
+
 function Go(const AFixture: String; const AArgs: array of String;
   const AStdIn: String = ''): TRunResult;
 var
@@ -263,11 +272,7 @@ begin
   if AStdIn <> '' then
     LastCommand := LastCommand + '   (stdin: ' + StringReplace(AStdIn,
       #10, '\n', [rfReplaceAll]) + ')';
-  Result := RunHost(Host, WorkDir, AArgs, AStdIn);
-  { GTK's own words, on a desktop whose theme names a module that is not installed
-    (Ubuntu 26.04, 2026-12-30). They are not the host's. }
-  while Pos('Gtk-Message: ', Result.StdErr) = 1 do
-    Delete(Result.StdErr, 1, Pos(#10, Result.StdErr + #10));
+  Result := Heard(RunHost(Host, WorkDir, AArgs, AStdIn));
   LastResult := Result;
   if not Result.Ok then
   begin
@@ -668,7 +673,7 @@ begin
 
   LastFixture := PackedName;
   LastCommand := Exe;
-  R := RunHost(Exe, WorkDir, []);
+  R := Heard(RunHost(Exe, WorkDir, []));
   LastResult := R;
   ShapeEqInt('pmkPackedError', 'exit code', 1, R.ExitCode);
   ShapeEqInt('pmkPackedError', 'one diagnostic', 1, LineCount(R.StdErr));
