@@ -172,7 +172,9 @@ begin
     CheckEq('  until it may again', 'reDone', Goes('println 1'));
 
     { A game draws without SDL's video, so it needs no display; without SDL there is none. }
-    if Looks and (Pos('SDL', Goes('g@ = game_open@("x", 9, 9)', '', False, 'wait 0.1') + Said) = 0) then
+    if Looks then
+      Goes('g@ = game_open@("x", 9, 9)', '', False, 'wait 0.1');
+    if Looks and (Pos('did not open', Said) = 0) then
     begin
       Goes('g@ = game_open@("Square", 160, 120)'#10'while game_step?(g@)'#10'if key_down?("right") then'#10 +
         'println "right"'#10'end if'#10'draw_fillrect@(g@, 0, 0, 160, 120, 255)'#10'end while', '', False,
@@ -181,7 +183,11 @@ begin
       Check('  and has its keys', (Pos('right', Said) > 0) and (Code = 0));
     end
     else
+    begin
+      if Looks then
+        Check('a host with no SDL says it as the assistant knows it', Pos('look: a game did not open: ', Said) > 0);
       WriteLn('  skipped: no SDL beside this host, or no look, so no game is seen');
+    end;
 
     if Looks {$IFDEF LINUX} and (GetEnvironmentVariable('DISPLAY') <> '') {$ENDIF} then
     begin
@@ -387,6 +393,9 @@ begin
       S := T.Ask('Dance');
       Check('a wrong step is told to the AI, and is no attempt', (Pos('because of the call', Told) > 0) and
         (Pos('bad', S) = 0));
+      T.Again([Answer([Use('r', 'look_at_program', '{"steps":"wait 40"}')], 'tool_use'), Answer([Say('Oh.')])]);
+      S := T.Ask('Wait');
+      Check('  and so are steps that take too long', (Pos('the most they may take here', Told) > 0) and (Pos('bad', S) = 0));
 
       T.Again([Answer([Write_('f@ = form@("x", 200, 100)'#10'b@ = button@(f@)'#10'control_bounds@(b@, 10, 10, 100, 60)'#10'button_onclick@(b@, "bad")'#10'form_show@(f@)'#10'app_run()'#10 +
         'end'#10'function bad(sender@)'#10'x = 1 / 0'#10'end function')], 'tool_use'),

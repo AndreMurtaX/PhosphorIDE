@@ -850,6 +850,16 @@ begin
       Check('  with the reason in its place', (Pos('"image"', S) = 0) and (Pos('bad picture', S) > 0));
       Check('  and what was asked is there', Pos('Draw', S) > 0);
     end;
+    { A model that takes no pictures answered after it, so nobody ever took this one. }
+    T.Assistant.FromJson(O);
+    T.With_.Model.Sees := False;
+    T.Again([Answer([Say('Blind.')])]);
+    T.Ask('');
+    T.With_.Model.Sees := True;
+    T.Again([Reply(400, '{"error":{"message":"bad picture"}}'), Answer([Say('Unseen.')])]);
+    S := T.Ask('Now you');
+    Check('one that no model took goes out too', (Pos('words[Unseen.] usage end:afDone', S) > 0) and
+      (Pos('"image"', T.Sent(1).Arrays['messages'].AsJSON) = 0));
     T.Assistant.FromJson(O);
     T.Again([Reply(400, '{"error":{"message":"bad"}}'), Reply(400, '{"error":{"message":"worse"}}')]);
     S := T.Ask('');

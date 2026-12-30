@@ -76,8 +76,8 @@ is told to the AI and is no attempt of the three. On Linux the program is told o
 display, and the system does not separate one window of it from another; what keeps it apart
 is Phosphor, which has no function that reads the screen or the keyboard of another program.
 
-What you copied is out of its reach. Run without a window, the program has no clipboard; looked
-at, it has one of its own, which begins empty.
+What you copied is out of its reach: the clipboard of the program is one of its own, which
+begins empty, or there is none.
 
 ## Where things are
 

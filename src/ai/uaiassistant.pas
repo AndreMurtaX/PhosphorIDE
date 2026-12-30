@@ -89,7 +89,7 @@ type
     function Answered(ACount: Integer): Boolean;
     procedure Reopen;
     procedure ForgetFrom(ACount: Integer);
-    function WithoutPictures(const AWhy: String): Boolean;
+    function WithoutPictures(const AWhy: String; AAll: Boolean): Boolean;
     function Look(ARun: Boolean; const AInput: String; out AGood: Boolean;
       const ASteps: String = ''): String;
     function Pictures(const AFolder: String): String;
@@ -161,7 +161,7 @@ const
   BadSteps = 'phosphor look: ';
   NoDisplay = 'look: no display here';
   NoWindows = 'no function ';
-  NoGames = 'a game needs the SDL3 library';
+  NoGames = 'look: a game did not open: ';
   NoThought = '(What was thought here was not kept.)';
   Unseen = '(There is a picture or a document, but this model does not take them. Say so to the person.)';
 
@@ -269,7 +269,7 @@ begin
     Tool('check_program', 'Compiles the draft without running it. Returns the errors, as file:line: message, and warnings.', []),
     Tool('run_program', 'Runs the draft in a copy and returns what it printed and how it ended. Not for a program that opens a window.',
       ['input?|what a person would type, one answer in each line']),
-    Tool('look_at_program', 'Runs the draft in a copy, where nobody sees it, and returns pictures of its window or of its game, what it printed and how it ended. It ends after the last step.',
+    Tool('look_at_program', 'Runs the draft in a copy, where nobody sees it, and returns pictures of its window or of its game, what it printed and how it ended. It ends after the last step, and the steps may take 25 seconds in all.',
       ['steps?|what to do, in order, with ; between them. Without it: wait 1; picture. wait 1.5 lets it go on for so many seconds. picture takes one, at most 4 in a call. ' +
        'key left presses a key and key left 0.5 holds it for half a second: a letter, a digit, left, right, up, down, space, enter, esc, tab, backspace, f1. ' +
        'click 120 80 clicks at that place of the picture, so take one first, in a call before. type some words writes in what has the focus. ' +
@@ -955,11 +955,11 @@ begin
     end;
     if How = reStopped then
       raise EAiDraft.Create('The person stopped the work.');
-    if (ASteps <> '') and (How = reDone) and (Code <> 0) then
+    if (ASteps <> '') and (How = reDone) then
     begin
-      if Pos(BadSteps, Text) = 1 then
+      if (Code = 2) and (Pos(BadSteps, Text) = 1) then
         raise EAiDraft.Create('the program did not run, because of the call: ' + Text);
-      if ((Pos(NoDisplay, Text) > 0) and (Pos(NoWindows, Text) > 0)) or (Pos(NoGames, Text) > 0) then
+      if ((Code <> 0) and (Pos(NoDisplay, Text) > 0) and (Pos(NoWindows, Text) > 0)) or (Pos(NoGames, Text) > 0) then
         raise EAiDraft.Create('this computer cannot show it to you, and that is no error of the program. ' +
           'Use check_program, and tell the person to run it. It said:'#10 + Text);
     end;
@@ -1140,16 +1140,16 @@ end;
 { A PICTURE OF A LOOK THAT THE SERVICE REFUSES IS TAKEN OUT, AND THE AI TOLD. The person did
   not send it, and in the conversation it would stop every request after this one. What the
   AI answered after is proven, so only those after its last words are taken: in a request
-  that was stopped, or of another day, they are there too (2026-12-30). False when there was
-  none. }
-function TAiAssistant.WithoutPictures(const AWhy: String): Boolean;
+  that was stopped, or of another day, they are there too (2026-12-30). AAll: the others
+  too, for a model that takes no pictures never had them. False when there was none. }
+function TAiAssistant.WithoutPictures(const AWhy: String; AAll: Boolean): Boolean;
 var
   I, K: Integer;
   C: TJSONArray;
 begin
   Result := False;
   I := FMessages.Count - 1;
-  while (I >= 0) and (FMessages.Objects[I].Strings['role'] = 'user') do
+  while (I >= 0) and (AAll or (FMessages.Objects[I].Strings['role'] = 'user')) do
   begin
     C := FMessages.Objects[I].Arrays['content'];
     if (C.Count > 0) and (TextOf(C.Objects[0], 'type') = 'tool_result') then
@@ -1205,7 +1205,8 @@ begin
       end;
       if A.Failure <> faNone then
       begin
-        if (A.Failure in [faTooLarge, faOther]) and WithoutPictures(A.Words) then
+        if (A.Failure in [faTooLarge, faOther]) and (WithoutPictures(A.Words, False) or
+          (not FFiles and WithoutPictures(A.Words, True))) then
           Continue;
         { What the service cannot read would stop every request after this one. }
         Good := (A.Failure = faTooLarge) or (FFiles and (A.Failure = faOther));
