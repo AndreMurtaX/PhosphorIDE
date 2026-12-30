@@ -113,6 +113,8 @@ type
       zero-width point at the end of the line. }
     FFoldEvents: TFoldEvents;
     FFoldNext: Integer;
+    { The length of the word whose event is being given to SynEdit, 0 at any other time. }
+    FFoldLen: Integer;
 
     FCommentAttri: TSynHighlighterAttributes;
     FStringAttri: TSynHighlighterAttributes;
@@ -147,6 +149,8 @@ type
       SetRange and ResetRange are the base class's untouched. They shuttle the
       fold stack and RangeType, where SetLine keeps the state of the walk. }
     procedure CreateRootCodeFoldBlock; override;
+    { And how wide the word of a fold is, for the box around it. }
+    procedure GetTokenBounds(out LogX1, LogX2: Integer); override;
     function GetFoldConfigCount: Integer; override;
     function GetFoldConfigInternalCount: Integer; override;
     function GetFoldConfigInstance(Index: Integer): TSynCustomFoldConfig; override;
@@ -369,12 +373,13 @@ end;
 
 procedure TSynPhosphorSyn.DrainFoldEvents;
 begin
-  { Every event whose word IS the token just scanned. Called after the scan, so
-    FTokenPos..FRun is that token and the node the base class builds from
-    GetTokenBounds covers it. }
+  { Every event whose word BEGINS at the token just scanned. The node that the base
+    class builds from GetTokenBounds takes the length of the event, because
+    `end while` is one word to Phosphor and two tokens here. }
   while (FFoldNext <= High(FFoldEvents)) and
         (FFoldEvents[FFoldNext].Col = FTokenPos) do
   begin
+    FFoldLen := FFoldEvents[FFoldNext].Len;
     if FFoldEvents[FFoldNext].Kind = feOpen then
       StartCodeFoldBlock(Pointer(PtrInt(Ord(FFoldEvents[FFoldNext].Block))))
     else
@@ -387,6 +392,16 @@ begin
         EndCodeFoldBlock;
     Inc(FFoldNext);
   end;
+  FFoldLen := 0;
+end;
+
+{ Until 2026-12-30 the token was the answer, and the box around the end of a block held
+  the `end` of `end while` and nothing more. }
+procedure TSynPhosphorSyn.GetTokenBounds(out LogX1, LogX2: Integer);
+begin
+  inherited GetTokenBounds(LogX1, LogX2);
+  if FFoldLen > 0 then
+    LogX2 := LogX1 + FFoldLen;
 end;
 
 procedure TSynPhosphorSyn.ScanSpace;

@@ -69,7 +69,7 @@ uses
     attached to, so that the cost of RESCANNING -- which is the cost a fold
     highlighter adds and the one the other two numbers cannot see -- has a
     number on both sides of the change. }
-  SynEditTextBuffer,
+  SynEditTextBuffer, SynEditHighlighterFoldBase,
   { What a text file's bytes look like. NOT `ueditordoc`, which owns the other
     half of the same job and cannot be linked here at all: `synedit.pp`'s
     initialization calls Screen.Fonts, which needs a widgetset, and a program
@@ -3057,6 +3057,17 @@ var
   Hl: TSynPhosphorSyn;
   L: TSynEditStringList;
 
+  { What SynEdit puts a box around: the text of the first block word of a line. }
+  function Boxed(ALine: Integer): String;
+  var
+    N: TSynFoldNodeInfo;
+  begin
+    N := Hl.FoldNodeInfo[ALine][0];
+    if sfaInvalid in N.FoldAction then
+      Exit('');
+    Result := Copy(L[ALine], N.LogXStart + 1, N.LogXEnd - N.LogXStart);
+  end;
+
   function EndLevel(ALine: Integer): Integer;
   begin
     Result := Hl.FoldBlockEndLevel(ALine);
@@ -3155,6 +3166,25 @@ begin
     L[1] := '  println f(i,';
     Hl.ScanRanges;
     CheckEqInt('and opening it again makes it a variable', 1, EndLevel(2));
+
+    { --- AN END OF TWO WORDS IS BOXED WHOLE ---------------------------------- }
+    L.Text :=
+      'sub s()'                  + LineEnding +   { 0 }
+      '  while i < 3'            + LineEnding +   { 1 }
+      '    if i = 1 then'        + LineEnding +   { 2 }
+      '    END   If'             + LineEnding +   { 3 }
+      '  end while '' a note'    + LineEnding +   { 4 }
+      '  while i < 6'            + LineEnding +   { 5 }
+      '  endwhile'               + LineEnding +   { 6 }
+      'end sub'                  + LineEnding;    { 7 }
+    Hl.ScanAllRanges;
+    { Not line 0 first: a list that SynEdit has just made believes it is on it already. }
+    CheckEq('the box of an opener is its word', 'while', Boxed(1));
+    CheckEq('  and of the sub', 'sub', Boxed(0));
+    CheckEq('end if is boxed whole, whatever the space', 'END   If', Boxed(3));
+    CheckEq('  and end while, without what follows', 'end while', Boxed(4));
+    CheckEq('  and the one of a single word', 'endwhile', Boxed(6));
+    CheckEq('  and end sub', 'end sub', Boxed(7));
 
     Hl.DetachFromLines(L);
   finally

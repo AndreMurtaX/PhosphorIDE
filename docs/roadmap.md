@@ -1671,6 +1671,11 @@ now creates the config with `[fmFold, fmMarkup]`, and the painting -- recomputed
 caret move and every edit, by SynEdit, in its own colours -- arrives with no markup code in
 this repository at all.
 
+**The box held only the `end` of `end while` until 2026-12-30**, when a person saw it. SynEdit
+takes the width from the token, and `end while` is one word to Phosphor and two tokens to the
+highlighter. `TSynPhosphorSyn.GetTokenBounds` now answers with the length that the event
+already carried, which is the whole word.
+
 **The other half is ours, because SynEdit's markup cannot say why there is no partner.**
 `uphosphorfold.MatchBlockAt` walks the buffer and answers one of four things: matched,
 unterminated, unopened, or nothing at all. `ActMatchBlock` moves the caret on the first and
