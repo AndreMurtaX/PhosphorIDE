@@ -2,7 +2,8 @@ A desktop editor for **Phosphor BASIC**: tabs, a purpose-built highlighter, fold
 an outline, completion, signature help, find and replace across a tree, an integrated
 REPL, a step debugger, and an assistant that writes programs with you.
 
-**It needs a `phosphor` newer than 0.1.0.** See *Get it running*.
+**It needs Phosphor 0.2.0 or later**, which is [a download of its own](https://github.com/AndreMurtaX/Phosphor/releases/tag/v0.2.0).
+See *Get it running*.
 
 ## What changed since 0.1.1
 
@@ -28,8 +29,8 @@ REPL, a step debugger, and an assistant that writes programs with you.
 2. **Get a `phosphor` binary.** This is an editor for an interpreter it does not
    contain, and that is deliberate: a BASIC program that loops forever or exhausts
    memory has to take *its own* process down and leave the editor holding your unsaved
-   work. Take a [release newer than 0.1.0](https://github.com/AndreMurtaX/Phosphor/releases),
-   or build it from [AndreMurtaX/Phosphor](https://github.com/AndreMurtaX/Phosphor).
+   work. Download [Phosphor 0.2.0](https://github.com/AndreMurtaX/Phosphor/releases/tag/v0.2.0),
+   unpack it, and put `phosphoride` in its folder or say where it is in Preferences.
    With 0.1.0 the new parts of the language are errors, and the assistant checks a
    program without running it.
 3. The editor looks for it in six places, in order: **Tools > Preferences**, then

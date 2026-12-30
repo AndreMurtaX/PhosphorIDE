@@ -6,8 +6,8 @@
 a single binary for Windows or Linux, no installer. **On Linux, `sudo apt install
 libgtk2.0-0` first**: this is a GTK 2 program and GTK 2 has not been in a default
 desktop install for years, so without it the binary does not load and nothing says
-why. You also need a `phosphor` binary **newer than Phosphor 0.1.0**: a
-[later release](https://github.com/AndreMurtaX/Phosphor/releases), or one built from
+why. You also need a `phosphor` binary, **0.2.0 or later**: from
+[its releases](https://github.com/AndreMurtaX/Phosphor/releases), or built from
 [the sibling repository](https://github.com/AndreMurtaX/Phosphor). With 0.1.0 the editor
 runs and debugs what 0.1.0 knows, but `sub`, `type` and `include` are errors there, and the
 assistant checks a program without running it. The editor finds

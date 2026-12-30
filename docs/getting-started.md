@@ -51,13 +51,12 @@ and the editor finds the interpreter with no configuration at all.
 The editor is useless without it, so start here.
 
 **Or download it.** If you only want to USE the editor, a released `phosphor` is
-enough, as long as it is **newer than 0.1.0**: the
+enough, as long as it is **0.2.0 or later**: the
 [releases](https://github.com/AndreMurtaX/Phosphor/releases) have one archive per OS.
 Unpack it and point the editor at the binary in Preferences, set `$PHOSPHOR_HOST`, or
 put `phosphor` beside `phosphoride`. Phosphor 0.1.0 is too old for all of this editor:
 measured on 2026-12-30, it refuses `sub`, `type` and `include`, and with it the
-assistant checks a program but does not run it. If no later release is there, build it
-as below.
+assistant checks a program but does not run it.
 
 ```powershell
 cd C:\Dev\Phosphor
