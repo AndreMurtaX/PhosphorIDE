@@ -41,7 +41,8 @@ debugger that has to be a protocol rather than a function call. See
 Requires **Lazarus 3.6 or 4.8** with FPC 3.2.2 and the LCL, SynEdit and LazUtils
 packages, all three of which ship with Lazarus, so a stock install is enough. Both
 versions are measured rather than assumed: 4.8 is what it was written and driven by
-hand against, 3.6 is what CI builds and checks it with.
+hand against and what CI checks it with, and a second job builds it with 3.6. Phosphor
+itself needs 4.x.
 
 ```powershell
 powershell -NoProfile -File scripts\build.ps1        # Windows

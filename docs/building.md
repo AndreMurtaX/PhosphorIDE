@@ -13,9 +13,8 @@ wrapper that adds `--lazarusdir` and `--ws=cocoa`. The shortcuts that are Ctrl e
 are Command there, but for Ctrl+Space.
 
 Everything below is Lazarus 4.8 with FPC 3.2.2 on Windows 11 and on Linux/gtk2. CI
-additionally builds and checks it on **Lazarus 3.6**, so the supported range is both.
-Those
-are the versions this was built and verified with, not a supported-matrix claim.
+does the same, and builds the editor once more on **Lazarus 3.6**, so the supported range
+is both. Phosphor itself needs 4.x. Those are the versions this was built and verified with, not a supported-matrix claim.
 
 ---
 

@@ -1,0 +1,45 @@
+name: Lazarus 4.8 and FPC 3.2.2
+
+# THE TOOLCHAIN OF THE DEVELOPMENT MACHINES, the same that Phosphor's own CI installs. Until
+# 2026-12-30 this was setup-lazarus with `stable`, which is 3.6, and that day Phosphor's
+# chart library asked for what only 4.x has: the host did not build, and no check of ours
+# ran. The packages are the official ones, held to the sums of the copies that were tried.
+
+runs:
+  using: composite
+  steps:
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update -q
+        sudo apt-get install -y -q xvfb xauth libgtk2.0-dev libx11-dev
+        base='https://sourceforge.net/projects/lazarus/files/Lazarus%20Linux%20amd64%20DEB/Lazarus%204.8'
+        mkdir -p "$RUNNER_TEMP/debs"
+        cd "$RUNNER_TEMP/debs"
+        for f in fpc-laz_3.2.2-210709_amd64.deb fpc-src_3.2.2-210709_amd64.deb \
+                 lazarus-project_4.8.0-0_amd64.deb; do
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$f" "$base/$f/download"
+        done
+        printf '%s\n' \
+          '92000f2b831184e153aab0c910f8ae9240450e5c6d76dc189cf53116ee501d83  fpc-laz_3.2.2-210709_amd64.deb' \
+          '8c9e145d8056754a9ca39ce3e52e982b8e4816124984c5f542f2a874e721ad53  fpc-src_3.2.2-210709_amd64.deb' \
+          '401742cefb01ad99a628188034bf728fb5360d641ed2be5f91fb0ee183a301cd  lazarus-project_4.8.0-0_amd64.deb' \
+          > SHA256SUMS
+        sha256sum -c SHA256SUMS
+        sudo apt-get install -y -q ./fpc-laz_3.2.2-210709_amd64.deb \
+          ./fpc-src_3.2.2-210709_amd64.deb ./lazarus-project_4.8.0-0_amd64.deb
+        fpc -iV
+
+    - if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $url = 'https://sourceforge.net/projects/lazarus/files/Lazarus%20Windows%2064%20bits/Lazarus%204.8/lazarus-4.8-fpc-3.2.2-win64.exe/download'
+        $exe = Join-Path $env:RUNNER_TEMP 'lazarus-4.8-fpc-3.2.2-win64.exe'
+        curl.exe -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o $exe $url
+        $md5 = (Get-FileHash -Algorithm MD5 $exe).Hash.ToLower()
+        if ($md5 -ne 'eb7e75999b6370d4ef9bba1ac407d6c9') { throw "lazarus installer MD5 $md5 is not the published one" }
+        Start-Process -Wait -FilePath $exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/DIR=C:\lazarus'
+        & C:\lazarus\fpc\3.2.2\bin\x86_64-win64\fpc.exe -iV
+        'C:\lazarus' | Out-File -Append -Encoding utf8 $env:GITHUB_PATH

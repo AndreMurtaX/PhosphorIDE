@@ -65,13 +65,7 @@ jobs:
           path: Phosphor
 
       - name: Install Lazarus
-        uses: gcarreno/setup-lazarus@v3.3.1
-        with:
-          lazarus-version: stable
-
-      - name: Install xvfb
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb
+        uses: ./PhosphorIDE/.github/actions/lazarus
 
       # The contract test needs a binary, and --require-host below forbids it
       # from skipping. Same step as build.yml, same reason.
