@@ -45,7 +45,7 @@
     </Target>
     <SearchPaths>
       <IncludeFiles Value="$(ProjOutDir)"/>
-      <OtherUnitFiles Value="../src/core"/>
+      <OtherUnitFiles Value="../src/core;../src/ai"/>
       <UnitOutputDirectory Value="../lib/test-$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
     <Linking>

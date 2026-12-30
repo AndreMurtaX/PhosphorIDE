@@ -79,12 +79,15 @@ uses
   { The clock those measurements are taken with. `Now` cannot see a keystroke:
     it steps on the scheduler's tick and it follows the wall clock, so it can
     run backwards. Roadmap item 19 is what found that out. }
-  uphosphorclock;
+  uphosphorclock,
+  { The assistant, against a service that this program opens itself. }
+  fpjson, uaiservices, uaikeys, uaiclient, aiservice;
 
 { The scoreboard, shared with tests/phosphorcontract.lpr. It used to be written
   out here; two programs counting checks two ways is the defect this repository
   keeps writing rules against, so there is one copy and both include it. }
 {$I checks.inc}
+{$I aitests.inc}
 
 { ------------------------------------------------------- diagnostic parsing - }
 
@@ -4344,6 +4347,8 @@ begin
   TestProtocol;
   TestTransport;
   TestSession;
+  TestAiServices;
+  TestAiClient;
 
   WriteLn;
   if Failures = 0 then

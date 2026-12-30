@@ -43,7 +43,7 @@
     </Target>
     <SearchPaths>
       <IncludeFiles Value="$(ProjOutDir)"/>
-      <OtherUnitFiles Value="../src/core"/>
+      <OtherUnitFiles Value="../src/core;../src/ai"/>
       <UnitOutputDirectory Value="../lib/contract-$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
     <Linking>
