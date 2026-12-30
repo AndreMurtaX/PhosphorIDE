@@ -33,6 +33,8 @@ type
 
 function AttachmentOf(const AName, ABytes: String): TAttachment;
 function ReadAttachment(const APath: String): TAttachment;
+{ Is no side of a PNG longer? True of what is no PNG. }
+function PngFits(const ABytes: String; AMost: Integer): Boolean;
 { '' when all of it may go to this model, or why not. }
 function AttachDefect(const AAll: TAttachments; const AModel: TModelInfo): String;
 { The blocks of a message, of who calls. Nil when there is none. }
@@ -71,6 +73,22 @@ begin
     Result := 'image/gif'
   else if Starts(ABytes, 'RIFF') and (Copy(ABytes, 9, 4) = 'WEBP') then
     Result := 'image/webp';
+end;
+
+function PngFits(const ABytes: String; AMost: Integer): Boolean;
+
+  function Side(AAt: Integer): Int64;
+  var
+    I: Integer;
+  begin
+    Result := 0;
+    for I := AAt to AAt + 3 do
+      Result := Result * 256 + Ord(ABytes[I]);
+  end;
+
+begin
+  Result := (Length(ABytes) < 24) or (PictureType(ABytes) <> 'image/png') or
+    ((Side(17) <= AMost) and (Side(21) <= AMost));
 end;
 
 function AttachmentOf(const AName, ABytes: String): TAttachment;

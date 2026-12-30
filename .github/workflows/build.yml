@@ -39,6 +39,10 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      phosphor:
+        description: The branch of Phosphor, for a change that both repositories need
+        default: main
 
 jobs:
   build:
@@ -72,6 +76,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: AndreMurtaX/Phosphor
+          ref: ${{ inputs.phosphor || 'main' }}
           path: Phosphor
 
       - name: Install Lazarus
@@ -152,6 +157,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: AndreMurtaX/Phosphor
+          ref: ${{ inputs.phosphor || 'main' }}
           path: Phosphor
       - name: Install Lazarus 3.6
         uses: gcarreno/setup-lazarus@v3.3.1

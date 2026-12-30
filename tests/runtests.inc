@@ -37,6 +37,11 @@ begin
   L.Free;
 end;
 
+{$IFDEF WINDOWS}
+{ How many times the clipboard changed: it tells without a look at what is there. }
+function GetClipboardSequenceNumber: LongWord; stdcall; external 'user32.dll';
+{$ENDIF}
+
 { The confined run, against the real host. It is here and not in phosphoridetest because
   it starts a program. }
 procedure TestConfined;
@@ -47,6 +52,9 @@ const
 var
   Vars, Name, Real: String;
   I, N: Integer;
+  {$IFDEF WINDOWS}
+  Copied: LongWord;
+  {$ENDIF}
   Runner: TAiRunner;
   Where, Said, Outside, Seen: String;
   Code: Integer;
@@ -92,15 +100,18 @@ var
 
 begin
   Group('uairun: a program that the AI wrote');
-  if Pos('--no-network', Go('(none)', ['--help']).StdOut) = 0 then
+  if Pos('--no-clipboard', Go('(none)', ['--help']).StdOut) = 0 then
   begin
-    WriteLn('  skipped: this host has no --no-network, so the assistant only checks');
+    WriteLn('  skipped: this host has no --no-clipboard, so the assistant only checks');
     Exit;
   end;
 
   Where := WorkDir + PathDelim + 'confined';
   Outside := WorkDir + PathDelim + 'outside.txt';
   WriteWholeFile(Outside, 'of the person');
+  {$IFDEF WINDOWS}
+  Copied := GetClipboardSequenceNumber;
+  {$ENDIF}
   Runner := TAiRunner.Create;
   try
     CheckEq('it runs', 'reDone', Goes('println "ol'#$C3#$A1'"'));
@@ -129,6 +140,12 @@ begin
 
     Goes('println http_get$("http://127.0.0.1:9/")'#10'println http_error()');
     Check('it has no network', Pos('7', Said) > 0);
+
+    Goes('println "[" + pastetext$() + "]"'#10'x$ = copytext$("of the AI")');
+    CheckEq('nor what a person copied', '[]', Said);
+    {$IFDEF WINDOWS}
+    Check('  and it does not erase it', GetClipboardSequenceNumber = Copied);
+    {$ENDIF}
 
     Goes('input a$'#10'input b$'#10'println b$ + a$', 'one'#10'two'#10);
     Check('it takes what is given', Pos('twoone', Said) > 0);
@@ -182,6 +199,8 @@ begin
         'form_show@(f@)'#10'app_run()'#10'end'#10'function typed(sender@)'#10'println edit_text$(e@)'#10'end function',
         '', False, 'wait 0.3; click 20 45; type say "hi" \');
       Check('  a step may have quotes', Pos('say "hi" \', Said) > 0);
+      Goes('x$ = copytext$("mine")'#10'println pastetext$()', '', False, 'wait 0.1');
+      CheckEqInt('its clipboard is one of its own', 1, Pos('mine', Said));
       CheckEq('without a step that ends it, it is stopped', 'reDone', Goes('while 1 = 1'#10'end while', '', False, 'wait 1'));
       Check('  by the host, which says so', (Code = 1) and (Pos('stopped after 10 s', Said) > 0));
     end
@@ -318,7 +337,7 @@ begin
   try
     T.With_.Host := Host;
     T.With_.Copies := WorkDir + PathDelim + 'copies';
-    T.With_.Confines := Pos('--no-network', Go('(none)', ['--help']).StdOut) > 0;
+    T.With_.Confines := Pos('--no-clipboard', Go('(none)', ['--help']).StdOut) > 0;
     T.With_.Looks := Pos('phosphor look ', Go('(none)', ['--help']).StdOut) > 0;
 
     S := T.Ask('Print 2');
@@ -363,6 +382,11 @@ begin
       T.Ask('Look again');
       Check('a model that takes no pictures has none', Pos('"image"', T.Sent(1).Arrays['messages'].AsJSON) = 0);
       T.With_.Model.Sees := True;
+
+      T.Again([Answer([Use('r', 'look_at_program', '{"steps":"dance"}')], 'tool_use'), Answer([Say('Oh.')])]);
+      S := T.Ask('Dance');
+      Check('a wrong step is told to the AI, and is no attempt', (Pos('because of the call', Told) > 0) and
+        (Pos('bad', S) = 0));
 
       T.Again([Answer([Write_('f@ = form@("x", 200, 100)'#10'b@ = button@(f@)'#10'control_bounds@(b@, 10, 10, 100, 60)'#10'button_onclick@(b@, "bad")'#10'form_show@(f@)'#10'app_run()'#10 +
         'end'#10'function bad(sender@)'#10'x = 1 / 0'#10'end function')], 'tool_use'),

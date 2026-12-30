@@ -89,6 +89,7 @@ type
     function Answered(ACount: Integer): Boolean;
     procedure Reopen;
     procedure ForgetFrom(ACount: Integer);
+    function WithoutPictures(const AWhy: String): Boolean;
     function Look(ARun: Boolean; const AInput: String; out AGood: Boolean;
       const ASteps: String = ''): String;
     function Pictures(const AFolder: String): String;
@@ -151,10 +152,16 @@ const
   MostRead = 200000;           // bytes of one file
   MostPictures = 4;            // of one look
   MostInAll = 20;              // of one request: each one is paid for again at every turn
+  MostSide = 3000;             // pixels: what Anthropic takes when there are more than 20
   LookTimes = 3;               // a look may take so many times what a run may
   { What a host says of a fault in a handler: the program goes on, and it is an error.
     host/console/phosphor.lpr writes it. }
   WentOn = '; the program carries on';
+  { And of what is no mistake of the program: the steps of the AI, or this computer. }
+  BadSteps = 'phosphor look: ';
+  NoDisplay = 'look: no display here';
+  NoWindows = 'no function ';
+  NoGames = 'a game needs the SDL3 library';
   NoThought = '(What was thought here was not kept.)';
   Unseen = '(There is a picture or a document, but this model does not take them. Say so to the person.)';
 
@@ -856,6 +863,9 @@ begin
       One[0] := AttachmentOf(ExtractFileName(All[I]), ReadWholeFile(All[I]));
       if One[0].Kind <> akPicture then
         Continue;
+      if not PngFits(One[0].Data, MostSide) then
+        raise EAiAttach.CreateFmt('%s has more than %d pixels in a side, and cannot be shown to you. Make the window smaller',
+          [One[0].Name, MostSide]);
     except
       on E: EAiAttach do
       begin
@@ -897,7 +907,7 @@ begin
       raise EAiDraft.Create('the phosphor of this computer is an older one, which cannot show you a program with a window. Use check_program, and tell the person to run it');
     Text := FDraft.RunDefect;
     if (Text = '') and not FWith.Confines then
-      Text := 'the phosphor of this computer is an older one, which cannot turn the network off, so the program can be checked and not run';
+      Text := 'the phosphor of this computer is an older one, which cannot keep a program from the network and the clipboard, so the program can be checked and not run';
     if Text <> '' then
       raise EAiDraft.Create(Text);
     if ASteps <> '' then
@@ -945,6 +955,14 @@ begin
     end;
     if How = reStopped then
       raise EAiDraft.Create('The person stopped the work.');
+    if (ASteps <> '') and (How = reDone) and (Code <> 0) then
+    begin
+      if Pos(BadSteps, Text) = 1 then
+        raise EAiDraft.Create('the program did not run, because of the call: ' + Text);
+      if ((Pos(NoDisplay, Text) > 0) and (Pos(NoWindows, Text) > 0)) or (Pos(NoGames, Text) > 0) then
+        raise EAiDraft.Create('this computer cannot show it to you, and that is no error of the program. ' +
+          'Use check_program, and tell the person to run it. It said:'#10 + Text);
+    end;
   end;
 
   FSeen := True;
@@ -1117,8 +1135,32 @@ begin
   while FPictures.Count > 0 do
     Result.Add(FPictures.Extract(0));
   FreeAndNil(FPictures);
-  { A service that cannot read them is told apart from one that fails. }
-  FFiles := True;
+end;
+
+{ A PICTURE OF A LOOK THAT THE SERVICE REFUSES IS TAKEN OUT, AND THE AI TOLD. The person did
+  not send it, and in the conversation it would stop every request after this one. What the
+  AI answered after is proven, so only those after its last words are taken: in a request
+  that was stopped, or of another day, they are there too (2026-12-30). False when there was
+  none. }
+function TAiAssistant.WithoutPictures(const AWhy: String): Boolean;
+var
+  I, K: Integer;
+  C: TJSONArray;
+begin
+  Result := False;
+  I := FMessages.Count - 1;
+  while (I >= 0) and (FMessages.Objects[I].Strings['role'] = 'user') do
+  begin
+    C := FMessages.Objects[I].Arrays['content'];
+    if (C.Count > 0) and (TextOf(C.Objects[0], 'type') = 'tool_result') then
+      for K := 0 to C.Count - 1 do
+        if TextOf(C.Objects[K], 'type') = 'image' then
+        begin
+          C.Items[K] := TextBlock('(The service did not take this picture: ' + AWhy + ')');
+          Result := True;
+        end;
+    Dec(I);
+  end;
 end;
 
 { The conversation without what came after ACount. The changes in the draft stay, and the
@@ -1163,6 +1205,8 @@ begin
       end;
       if A.Failure <> faNone then
       begin
+        if (A.Failure in [faTooLarge, faOther]) and WithoutPictures(A.Words) then
+          Continue;
         { What the service cannot read would stop every request after this one. }
         Good := (A.Failure = faTooLarge) or (FFiles and (A.Failure = faOther));
         if Good then

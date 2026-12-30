@@ -915,7 +915,7 @@ begin
   begin
     FHostAsked := FWindow.Host();
     FConfines := (FHostAsked <> '') and RunAndCapture(FHostAsked, ['--help'], S) and
-      (Pos('--no-network', S) > 0);
+      (Pos('--no-network', S) > 0) and (Pos('--no-clipboard', S) > 0);
     FLooks := FConfines and (Pos('phosphor look ', S) > 0);
   end;
   Result := FConfines;

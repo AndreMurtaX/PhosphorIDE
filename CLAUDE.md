@@ -47,23 +47,24 @@ Nothing is done on a claim. An increment is complete when all five hold:
    pass `-vewn` in `CustomOptions`; a note is a defect until proven cosmetic, and it is
    never suppressed.
 2. **Two binaries, and they answer different questions.**
-   `bin/phosphoridetest` is **all green** -- 1470 checks on Windows and 1457 on Linux and macOS on 2026-12-30, exit 0: the
+   `bin/phosphoridetest` is **all green** -- 1480 checks on Windows and 1467 on Linux and macOS on 2026-12-30, exit 0: the
    thirteen are about servers and drives, which only Windows has. The count is
    printed; if it went down, something was deleted. It is HERMETIC: it spawns
    nothing, needs no other repository, and runs the same on a machine that has
    never seen Phosphor. Keep it that way.
 
    `bin/phosphorcontract` runs the **real `phosphor` binary** and asserts the
-   shapes this editor parses -- 261 checks on Windows and 262 on Linux on
-   2026-12-30 with a host that knows `look`, 244 on Windows with one that knows only
-   `--no-network`.
-   The one more on Linux is deliberate: whether an echoed path is case-folded is a
-   question that only exists on a case-insensitive filesystem, so the same
-   property is asserted through a refusal on the other one. Everything in the other program
+   shapes this editor parses -- 265 checks on Windows and on Linux and 264 on macOS on
+   2026-12-30 with a host that knows `look` and `--no-clipboard`, 213 on Windows with one
+   that knows neither: the assistant only checks there, so nothing of a confined run is asked.
+   Each system has a question of its own. Whether an echoed path is case-folded only
+   exists on a case-insensitive filesystem, so on Linux the same property is asserted
+   through a refusal, in one check more; and only Windows counts the changes of the
+   clipboard. Everything in the other program
    tests `uphosphormsg.pas` against strings THIS repository wrote down; this one
    is the only thing that notices when the host rewords a message, renumbers an
    exit code or moves a diagnostic to stdout, each of which silently breaks
-   jump-to-error while all 1470 of those checks stay green. It **exits 77 and says
+   jump-to-error while all 1480 of those checks stay green. It **exits 77 and says
    so** when no host is found, because a check that quietly does not run reads as
    a pass; `--require-host` removes the skip, and CI passes it because the binary
    is built two steps earlier there.

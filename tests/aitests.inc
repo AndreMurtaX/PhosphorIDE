@@ -831,6 +831,34 @@ begin
     CheckEq('  and the conversation goes on', 'words[Yes.] usage end:afDone', T.Ask('Without it'));
     Check('  what ended has nothing to go on with', not T.Assistant.Continues(''));
 
+    { One that a look took is not of the person: it goes out, and the AI is told. }
+    O := T.Assistant.AsJson;
+    O.Arrays['messages'].Add(GetJSON('{"role":"user","content":[{"type":"text","text":"Draw"}]}'));
+    O.Arrays['messages'].Add(GetJSON('{"role":"assistant","content":[{"type":"tool_use","id":"p","name":"look_at_program","input":{}}]}'));
+    O.Arrays['messages'].Add(GetJSON('{"role":"user","content":[{"type":"tool_result","tool_use_id":"p","content":"look: 1.png"},' +
+      '{"type":"text","text":"1.png of look_at_program:"},{"type":"image","source":{"type":"base64"}}]}'));
+    for K := 1 to 2 do
+    begin
+      T.Assistant.FromJson(O);
+      T.Again([Reply(400, '{"error":{"message":"bad picture"}}'), Answer([Say('Unseen.')])]);
+      if K = 1 then
+        S := T.Ask('')
+      else
+        S := T.Ask('And in blue');
+      Check('a picture of a look that is refused goes out, and it goes on', Pos('words[Unseen.] usage end:afDone', S) > 0);
+      S := T.Sent(1).Arrays['messages'].AsJSON;
+      Check('  with the reason in its place', (Pos('"image"', S) = 0) and (Pos('bad picture', S) > 0));
+      Check('  and what was asked is there', Pos('Draw', S) > 0);
+    end;
+    T.Assistant.FromJson(O);
+    T.Again([Reply(400, '{"error":{"message":"bad"}}'), Reply(400, '{"error":{"message":"worse"}}')]);
+    S := T.Ask('');
+    Check('  refused without it too, it is said and may be tried again', (Pos('end:afFailed(', S) > 0) and
+      T.Assistant.Continues(''));
+    O.Free;
+    T.Again([Answer([Say('Yes.')])]);
+    T.Ask('');
+
     T.Assistant.Note('the person did something');
     T.Again([Reply(413, '')]);
     I := T.Messages;
@@ -1034,6 +1062,7 @@ var
   A: TAttachments;
   B: TJSONArray;
   M: TModelInfo;
+  S: String;
 
   function Defect(const AName, ABytes: String): Boolean;
   begin
@@ -1050,6 +1079,11 @@ begin
   Group('uaiattach: what goes with a request');
   A := nil;
   Insert(AttachmentOf('a.txt', Png), A, 0);
+  S := #$89'PNG'#13#10#$1A#10#0#0#0#13'IHDR'#0#0#11#184#0#0#0#9;
+  Check('a picture of 3000 pixels fits', PngFits(S, 3000));
+  S[20] := #185;
+  Check('  and one more does not', not PngFits(S, 3000));
+  Check('  in the other side too', not PngFits(Copy(S, 1, 16) + Copy(S, 21, 4) + Copy(S, 17, 4), 3000));
   Check('a picture is one by its bytes', (A[0].Kind = akPicture) and (A[0].Media = 'image/png'));
   Insert(AttachmentOf('b.pdf', '%PDF-1.7 x'), A, 1);
   Check('so is a PDF', A[1].Kind = akDocument);

@@ -11,7 +11,7 @@ get the differences. **Nothing changes in your files before you accept.**
   The use is charged by the service, on your key; the panel shows what the conversation
   cost so far, when the service or its prices tell.
 - **A `phosphor`**, to check what was written. To also *run* it, the host has to know
-  `--no-network`, and to see a program that opens a window, `phosphor look`. One that does
+  `--no-network` and `--no-clipboard`, and to see a program that opens a window, `phosphor look`. One that does
   not is used for what it can, and the AI is told so.
 
 **The key** is kept in the keyring of the system: Windows Credential Manager, the Keychain
@@ -62,7 +62,7 @@ opened here, Accept and Undo ask before they save over it.
 ## How the program runs
 
 In a copy, for ten seconds at most, inside two fences: the host's own (`--sandbox` and
-`--no-network`) and the system's. On Windows that is a process of low integrity in a job;
+`--no-network`, `--no-clipboard`) and the system's. On Windows that is a process of low integrity in a job;
 on Linux, Landlock; on macOS, `sandbox-exec`. It sees none of your environment variables. A
 system that cannot do this does not run it. The settings can allow the network for one
 conversation.
@@ -71,9 +71,13 @@ conversation.
 most. The AI presses keys, clicks and types, gets up to four pictures at a time, and corrects
 what it sees wrong. Nothing appears on your screen and nothing takes your keyboard. A model
 that takes no pictures gets only what was printed. Each picture is part of the conversation
-from then on, and is paid for as one. On Linux the program is told of your display, and the
-system does not separate one window of it from another; what keeps it apart is that Phosphor
-has no function that reads the screen or the clipboard.
+from then on, and is paid for as one. A mistake in the steps, or a computer that cannot draw,
+is told to the AI and is no attempt of the three. On Linux the program is told of your
+display, and the system does not separate one window of it from another; what keeps it apart
+is Phosphor, which has no function that reads the screen or the keyboard of another program.
+
+What you copied is out of its reach. Run without a window, the program has no clipboard; looked
+at, it has one of its own, which begins empty.
 
 ## Where things are
 

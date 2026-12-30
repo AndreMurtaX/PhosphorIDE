@@ -5,7 +5,8 @@ unit uairun;
   A program that the AI wrote runs in a copy, and nobody read it before. So it is kept in
   by two fences, and each would do alone for what it covers:
 
-  - The host's own: --sandbox, for every path the program names, and --no-network.
+  - The host's own: --sandbox, for every path the program names, --no-network and
+    --no-clipboard.
   - The system's: it writes only in the folder of the copy. On Windows, a process of low
     integrity in a job, which also has a limit of memory and takes with it whatever the
     program starts; on Linux, Landlock; on macOS, sandbox-exec, which stops the network
@@ -21,8 +22,12 @@ unit uairun;
   saves pictures in the folder of the copy. The job may not make a desktop on Windows, so
   the one where the window opens is made here, and it ends with the run. On Linux the
   program has to be told of the display, which the fence of the system does not cover: X11
-  has none between its windows. What stands there is that Phosphor has no function that
-  reads the screen, the keyboard or the clipboard.
+  has none between its windows. What stands there is the host: a program has no function that
+  reads the screen or the keyboard of another, and in a look the clipboard is one of its own.
+
+  THE CLIPBOARD OF THE PERSON IS NOT FOR IT, and here the fence of the system is not enough:
+  a job of Windows with every limit keeps a program from reading it and not from erasing it.
+  Until 2026-12-30 nothing else did, and on macOS it could be read too.
 
   THIS BLOCKS, and it is called from the thread of the assistant and never from the one of
   the window. That is the third way to the host, beside TPhosphorRunner and RunAndCapture:
@@ -692,7 +697,8 @@ begin
     if not AWhat.Network then
       Net := '(deny network*)';
     P.Parameters.Add('-p');
-    P.Parameters.Add('(version 1)(allow default)' + Net + '(deny file-write*)(allow file-write* (subpath "' + Real + '") (literal "/dev/null") (literal "/dev/tty"))');
+    P.Parameters.Add('(version 1)(allow default)' + Net +
+      '(deny mach-lookup (global-name "com.apple.pasteboard.1"))(deny file-write*)(allow file-write* (subpath "' + Real + '") (literal "/dev/null") (literal "/dev/tty"))');
     P.Parameters.Add(AWhat.Host);
     {$ENDIF}
     for S in AArgs do
@@ -803,9 +809,9 @@ begin
     Args := Concat(Args, [Name]);
   end
   else if AWhat.Network then
-    Args := ['--sandbox', AWhat.Folder + 'app', Name]
+    Args := ['--sandbox', AWhat.Folder + 'app', '--no-clipboard', Name]
   else
-    Args := ['--sandbox', AWhat.Folder + 'app', '--no-network', Name];
+    Args := ['--sandbox', AWhat.Folder + 'app', '--no-clipboard', '--no-network', Name];
   Result := RunIt(AWhat, Args, ACode, ASaid);
   if FStopped then
     Result := reStopped;

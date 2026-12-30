@@ -385,7 +385,7 @@ band and a dark one, because PNG bytes in a diff are not something a person can 
 
 `bin/phosphoridetest` drives the conversation against a service of its own at 127.0.0.1,
 and `bin/phosphorcontract` runs what a pretend AI wrote on the real host, inside the two
-fences; with a host that has no `--no-network` it says that it skipped that part. The panel
+fences; with a host that has no `--no-clipboard` it says that it skipped that part. The panel
 is driven by `tools/lane/steps-assistant-linux.txt` and `steps-assistant-unnamed-linux.txt`
 against `tools/lane/fake-model.py`, which answers as Ollama would. **No check here speaks
 to a real model.**

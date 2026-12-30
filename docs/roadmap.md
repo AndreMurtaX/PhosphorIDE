@@ -2562,9 +2562,10 @@ stages, in order, because each needs the one before.
 | 3 | The assistant sees a program that opens a window. **Phosphor has to change for it:** a command that opens the program, takes its pictures and closes it | a drawing is corrected from its picture | built: `phosphor look`, and `look_at_program` for the AI. That it corrects from a picture is for stage 4 to show |
 | 4 | The proof: twenty requests in Portuguese against a real model | eighteen good, on the first try or corrected by itself | not begun; it costs money, so the owner says when |
 
-Stage 2 confines a program only with a host that knows `--no-network`: Phosphor's `main`
-since 2026-12-30. With an older one the assistant checks and does not run. Stage 3 asks for
-one that knows `look`.
+Stage 2 confines a program only with a host that knows `--no-network` and `--no-clipboard`.
+The second is of 2026-12-30: without it a program of the assistant could erase what the
+person had copied, on Windows, and read it, on macOS. With an older host the assistant
+checks and does not run. Stage 3 asks for one that knows `look`.
 
 ---
 
