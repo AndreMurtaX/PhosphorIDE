@@ -824,6 +824,7 @@ function TAssistantPanel.Confines: Boolean;
 var
   S: String;
 begin
+  S := '';
   if FHostAsked <> FWindow.Host() then
   begin
     FHostAsked := FWindow.Host();
@@ -928,6 +929,7 @@ begin
   if FBusy then
     Exit;
   Any := False;
+  E := Default(TAiEvent);
   for I := FSessions.Count - 1 downto 0 do
   begin
     S := TAiSession(FSessions[I]);

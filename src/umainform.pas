@@ -822,6 +822,8 @@ begin
     height at all -- and the splitter with nothing to drag, so there is no way
     back from it inside the program. }
   PagesOutput.Height := Max(60, Min(FSettings.OutputPaneHeight, ClientHeight - 150));
+  { A taller pane reaches below the status bar, and Align then puts the bar over it. }
+  StatusBar1.Top := PagesOutput.Top + PagesOutput.Height + 1;
 
   ResolveHost;
   RefreshRecentMenu;

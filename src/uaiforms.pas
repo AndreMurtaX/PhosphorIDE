@@ -213,9 +213,32 @@ end;
 
 { ---- the settings ---- }
 
+{ The controls one under the other, or one over the other from the bottom, or from the
+  right to the left. Said, and not left to Align, which orders by where each one was. }
+procedure Pile(ASide: TAnchorKind; const AControls: array of TControl);
+const
+  Opposite: array[TAnchorKind] of TAnchorKind = (akBottom, akRight, akLeft, akTop);
+var
+  I: Integer;
+  K: TAnchorKind;
+begin
+  for I := 0 to High(AControls) do
+  begin
+    AControls[I].Align := alNone;
+    AControls[I].Anchors := [Low(TAnchorKind)..High(TAnchorKind)] - [Opposite[ASide]];
+    for K := Low(TAnchorKind) to High(TAnchorKind) do
+      if (K = ASide) and (I > 0) then
+        AControls[I].AnchorToNeighbour(K, 0, AControls[I - 1])
+      else if K <> Opposite[ASide] then
+        AControls[I].AnchorParallel(K, 0, AControls[I].Parent);
+  end;
+end;
+
 constructor TFrmAiSettings.Create(AOwner: TComponent);
 var
-  Row: TPanel;
+  Row, Buttons: TPanel;
+  Service, Model, Tries: TLabel;
+  Yes, No: TButton;
   K: TServiceKind;
   Gap: Integer;
 
@@ -224,19 +247,13 @@ var
     Result := TLabel.Create(Self);
     Result.Caption := AText;
     Result.WordWrap := True;
-    Result.Align := alTop;
-    Result.Top := 10000;
     Result.BorderSpacing.Around := Gap;
     Result.Parent := AParent;
   end;
 
   procedure Put(AControl: TWinControl; AParent: TWinControl);
   begin
-    AControl.Align := alTop;
-    AControl.Top := 10000;
-    AControl.BorderSpacing.Left := Gap;
-    AControl.BorderSpacing.Right := Gap;
-    AControl.BorderSpacing.Bottom := Gap;
+    AControl.BorderSpacing.Around := Gap;
     AControl.Parent := AParent;
   end;
 
@@ -247,7 +264,6 @@ var
     Result.ModalResult := AResult;
     Result.AutoSize := True;
     Result.Constraints.MinWidth := Scale96ToFont(80);
-    Result.Align := alRight;
     Result.BorderSpacing.Around := Gap;
     Result.Parent := Row;
   end;
@@ -265,12 +281,15 @@ begin
   Row := TPanel.Create(Self);
   Row.BevelOuter := bvNone;
   Row.AutoSize := True;
-  Row.Align := alBottom;
   Row.Parent := Self;
-  NewButton(SCancel, mrCancel).Cancel := True;
-  NewButton(SOk, mrOk).Default := True;
+  No := NewButton(SCancel, mrCancel);
+  No.Cancel := True;
+  Yes := NewButton(SOk, mrOk);
+  Yes.Default := True;
+  Pile(akRight, [Yes, No]);
+  Buttons := Row;
 
-  Words(SService, Self);
+  Service := Words(SService, Self);
   FService := TComboBox.Create(Self);
   FService.Style := csDropDownList;
   for K in TServiceKind do
@@ -280,8 +299,6 @@ begin
   FKeyRow := TPanel.Create(Self);
   FKeyRow.BevelOuter := bvNone;
   FKeyRow.AutoSize := True;
-  FKeyRow.Align := alTop;
-  FKeyRow.Top := 10000;
   FKeyRow.Parent := Self;
   FKeySaid := Words('', FKeyRow);
   FForget := TButton.Create(Self);
@@ -293,8 +310,9 @@ begin
   FKey.EchoMode := emPassword;
   Put(FKey, FKeyRow);
   Put(FForget, FKeyRow);
+  Pile(akTop, [FKeySaid, FKey, FForget]);
 
-  Words(SModel, Self);
+  Model := Words(SModel, Self);
   FFilter := TEdit.Create(Self);
   FFilter.TextHint := SFilter;
   FFilter.OnChange := @FilterChange;
@@ -302,31 +320,35 @@ begin
 
   FNetwork := TCheckBox.Create(Self);
   FNetwork.Caption := SNetwork;
-  FNetwork.Align := alBottom;
   FNetwork.BorderSpacing.Around := Gap;
   FNetwork.Parent := Self;
   Row := TPanel.Create(Self);
   Row.BevelOuter := bvNone;
   Row.AutoSize := True;
-  Row.Align := alBottom;
   Row.Parent := Self;
   FAttempts := TSpinEdit.Create(Self);
   FAttempts.MinValue := 1;
   FAttempts.MaxValue := 20;
   FAttempts.Width := Scale96ToFont(70);
-  FAttempts.Align := alRight;
   FAttempts.BorderSpacing.Around := Gap;
   FAttempts.Parent := Row;
-  Words(SAttempts, Row).Align := alClient;
+  Tries := Words(SAttempts, Row);
+  Tries.WordWrap := False;
+  FAttempts.Anchors := [akTop, akRight];
+  FAttempts.AnchorParallel(akTop, 0, Row);
+  FAttempts.AnchorParallel(akRight, 0, Row);
+  Tries.AnchorParallel(akLeft, 0, Row);
+  Tries.AnchorVerticalCenterTo(FAttempts);
   FSaid := Words('', Self);
-  FSaid.Align := alBottom;
 
   FList := TListBox.Create(Self);
-  FList.Align := alClient;
-  FList.BorderSpacing.Left := Gap;
-  FList.BorderSpacing.Right := Gap;
+  FList.BorderSpacing.Around := Gap;
   FList.OnClick := @ListClick;
   FList.Parent := Self;
+  Pile(akBottom, [Buttons, Row, FNetwork, FSaid, FList]);
+  Pile(akTop, [Service, FService, FKeyRow, Model, FFilter]);
+  FList.AnchorToNeighbour(akTop, 0, FFilter);
+  FList.Anchors := [akLeft, akTop, akRight, akBottom];
 
   FTimer := TTimer.Create(Self);
   FTimer.Enabled := False;
@@ -551,6 +573,7 @@ end;
 constructor TFrmAiDiff.Create(AOwner: TComponent);
 var
   Row: TPanel;
+  No: TButton;
   Gap: Integer;
 
   function NewButton(const ACaption: String; AResult: TModalResult): TButton;
@@ -560,7 +583,6 @@ var
     Result.ModalResult := AResult;
     Result.AutoSize := True;
     Result.Constraints.MinWidth := Scale96ToFont(80);
-    Result.Align := alRight;
     Result.BorderSpacing.Around := Gap;
     Result.Parent := Row;
   end;
@@ -576,9 +598,11 @@ begin
   Row.AutoSize := True;
   Row.Align := alBottom;
   Row.Parent := Self;
-  NewButton(SClose, mrCancel).Cancel := True;
+  No := NewButton(SClose, mrCancel);
+  No.Cancel := True;
   FDiscard := NewButton(SDiscard, mrNo);
   FAccept := NewButton(SAccept, mrYes);
+  Pile(akRight, [FAccept, FDiscard, No]);
   FSaid := TLabel.Create(Self);
   FSaid.Align := alTop;
   FSaid.WordWrap := True;
