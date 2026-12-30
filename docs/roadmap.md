@@ -2567,6 +2567,9 @@ The second is of 2026-12-30: without it a program of the assistant could erase w
 person had copied, on Windows, and read it, on macOS. With an older host the assistant
 checks and does not run. Stage 3 asks for one that knows `look`.
 
+After stage 4: OpenAI and Google with a key of their own. Today their models come by
+OpenRouter. Each of the two speaks its own protocol, so each needs a client of its own.
+
 ---
 
 ## What is deliberately not on this list

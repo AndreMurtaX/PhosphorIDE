@@ -860,6 +860,16 @@ begin
     S := T.Ask('Now you');
     Check('one that no model took goes out too', (Pos('words[Unseen.] usage end:afDone', S) > 0) and
       (Pos('"image"', T.Sent(1).Arrays['messages'].AsJSON) = 0));
+    { The model answered after it, so it had it, and the service refuses for another reason. }
+    T.Assistant.FromJson(O);
+    T.Again([Answer([Say('I see.')])]);
+    T.Ask('');
+    T.Again([Reply(400, '{"error":{"message":"no"}}'), Reply(400, '{"error":{"message":"no"}}')]);
+    S := T.Ask('Go');
+    Check('  and is put back when it was not the picture', Pos('"image"', T.Sent(1).Arrays['messages'].AsJSON) = 0);
+    T.Again([Answer([Say('Yes.')])]);
+    T.Ask('');
+    Check('    for the next request', Pos('"image"', T.Sent(0).Arrays['messages'].AsJSON) > 0);
     T.Assistant.FromJson(O);
     T.Again([Reply(400, '{"error":{"message":"bad"}}'), Reply(400, '{"error":{"message":"worse"}}')]);
     S := T.Ask('');

@@ -36,3 +36,7 @@ Thumbs.db
 # Python bytecode from the gate scripts
 __pycache__/
 *.pyc
+
+# Keys are kept in the keyring of the system, and never here
+.env
+.env.*

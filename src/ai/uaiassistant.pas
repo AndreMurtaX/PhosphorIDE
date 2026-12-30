@@ -269,7 +269,7 @@ begin
     Tool('check_program', 'Compiles the draft without running it. Returns the errors, as file:line: message, and warnings.', []),
     Tool('run_program', 'Runs the draft in a copy and returns what it printed and how it ended. Not for a program that opens a window.',
       ['input?|what a person would type, one answer in each line']),
-    Tool('look_at_program', 'Runs the draft in a copy, where nobody sees it, and returns pictures of its window or of its game, what it printed and how it ended. It ends after the last step, and the steps may take 25 seconds in all.',
+    Tool('look_at_program', 'Runs the draft in a copy, where nobody sees it, and returns pictures of its window or of its game, what it printed and how it ended. It ends after the last step, and the steps may take 24 seconds in all, with a fifth of a second for each key and a tenth for each click or type.',
       ['steps?|what to do, in order, with ; between them. Without it: wait 1; picture. wait 1.5 lets it go on for so many seconds. picture takes one, at most 4 in a call. ' +
        'key left presses a key and key left 0.5 holds it for half a second: a letter, a digit, left, right, up, down, space, enter, esc, tab, backspace, f1. ' +
        'click 120 80 clicks at that place of the picture, so take one first, in a call before. type some words writes in what has the focus. ' +
@@ -959,7 +959,8 @@ begin
     begin
       if (Code = 2) and (Pos(BadSteps, Text) = 1) then
         raise EAiDraft.Create('the program did not run, because of the call: ' + Text);
-      if ((Code <> 0) and (Pos(NoDisplay, Text) > 0) and (Pos(NoWindows, Text) > 0)) or (Pos(NoGames, Text) > 0) then
+      if ((Code <> 0) and (Pos(NoDisplay, Text) > 0) and (Pos(NoWindows, Text) > 0)) or
+        ((Pos(#10 + NoGames, #10 + Text) > 0) and (Pos(#10'look: 1.png', #10 + Text) = 0)) then
         raise EAiDraft.Create('this computer cannot show it to you, and that is no error of the program. ' +
           'Use check_program, and tell the person to run it. It said:'#10 + Text);
     end;
@@ -1189,14 +1190,24 @@ procedure TAiAssistant.Work;
 var
   Turn: Integer;
   A: TAnswer;
-  Results: TJSONArray;
-  Good: Boolean;
+  Results, Whole: TJSONArray;
+  Good, Tried: Boolean;
   Words: String;
 begin
+  Whole := nil;
+  Tried := False;
   try
     for Turn := 1 to MostTurns do
     begin
       A := Send;
+      { It was not the pictures: they are put back. }
+      if (Whole <> nil) and (FStopped or (A.Failure <> faNone)) then
+      begin
+        FMessages.Free;
+        FMessages := Whole;
+        Whole := nil;
+      end;
+      FreeAndNil(Whole);
       if FStopped or (A.Failure = faStopped) then
       begin
         A.Content.Free;
@@ -1205,9 +1216,19 @@ begin
       end;
       if A.Failure <> faNone then
       begin
-        if (A.Failure in [faTooLarge, faOther]) and (WithoutPictures(A.Words, False) or
-          (not FFiles and WithoutPictures(A.Words, True))) then
-          Continue;
+        if (A.Failure in [faTooLarge, faOther]) and not Tried then
+        begin
+          if WithoutPictures(A.Words, False) then
+            Continue;
+          if not FFiles then
+          begin
+            Tried := True;
+            Whole := TJSONArray(FMessages.Clone);
+            if WithoutPictures(A.Words, True) then
+              Continue;
+            FreeAndNil(Whole);
+          end;
+        end;
         { What the service cannot read would stop every request after this one. }
         Good := (A.Failure = faTooLarge) or (FFiles and (A.Failure = faOther));
         if Good then

@@ -393,7 +393,7 @@ begin
       S := T.Ask('Dance');
       Check('a wrong step is told to the AI, and is no attempt', (Pos('because of the call', Told) > 0) and
         (Pos('bad', S) = 0));
-      T.Again([Answer([Use('r', 'look_at_program', '{"steps":"wait 40"}')], 'tool_use'), Answer([Say('Oh.')])]);
+      T.Again([Answer([Use('r', 'look_at_program', '{"steps":"wait 25; picture"}')], 'tool_use'), Answer([Say('Oh.')])]);
       S := T.Ask('Wait');
       Check('  and so are steps that take too long', (Pos('the most they may take here', Told) > 0) and (Pos('bad', S) = 0));
 

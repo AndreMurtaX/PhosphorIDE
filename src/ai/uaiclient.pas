@@ -328,7 +328,9 @@ begin
   end;
   if (Status = 401) or (What = 'authentication_error') then
     Result := faKey
-  else if (Status = 402) or (What = 'billing_error') then
+  else if (Status = 402) or (What = 'billing_error') or
+    { Anthropic says this one with a 400, as a wrong request. }
+    (Pos('credit balance is too low', Said) > 0) then
     Result := faCredit
   else if Code = 'enforced_spend_limit_reached' then
     Result := faSpending
