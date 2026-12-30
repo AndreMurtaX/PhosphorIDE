@@ -315,7 +315,7 @@ answered.
   moment the transport was first exercised — the group header printed, nothing after
   it, exit 0, no summary. The timer belongs to the form.
 
-- **Never emit an unterminated tail.** `uphosphorrun.pas:509-520` flushes a partial
+- **Never emit an unterminated tail.** `uphosphorrun.pas:670-681` flushes a partial
   line after ~80 ms of quiet so a program ending in `PRINT` does not lose it. Copying
   that here hands half a frame to a JSON parser and ends the session as "not JSON".
 

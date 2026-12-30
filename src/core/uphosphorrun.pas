@@ -253,6 +253,9 @@ const
     anyone has finished reading it. }
   IdleTicksBeforePrompt = 2;
 
+type
+  TReadBuffer = array[0..ReadBufferSize - 1] of Byte;
+
 { ---------------------------------------------------------------- the reader - }
 
 constructor TPipeReaderThread.Create(ARunner: TPhosphorRunner; AStream: TStream;
@@ -267,12 +270,12 @@ end;
 
 procedure TPipeReaderThread.Execute;
 var
-  Buffer: array[0..ReadBufferSize - 1] of Byte;
+  Buffer: TReadBuffer;
   Count: LongInt;
   Chunk: String;
 begin
   Chunk := '';
-  FillChar(Buffer{%H-}, SizeOf(Buffer), 0);
+  Buffer := Default(TReadBuffer);
   while not Terminated do
   begin
     try
@@ -284,8 +287,7 @@ begin
     end;
     if Count <= 0 then
       Break;
-    SetLength(Chunk, Count);
-    Move(Buffer[0], Chunk[1], Count);
+    SetString(Chunk, PAnsiChar(@Buffer[0]), Count);
     FRunner.Deposit(FKind, Chunk);
   end;
 end;

@@ -25,7 +25,7 @@ wait 800
 
 # THE BEFORE HALF. Line 1 is `functio measured()` and defines nothing, so the
 # first row of the outline is f1's, on line 7 -- `Format('%d: %s', [Line,
-# OutlineRowText])` (umainform.pas:3068), and OutlineRowText is Display plus the
+# OutlineRowText])` (umainform.pas:3086), and OutlineRowText is Display plus the
 # parameter text in parentheses (uphosphoroutline.pas:735-747). Asserting it
 # here is what makes the assertion after the keystroke mean something: a pane
 # that said nothing either way would read the same on both sides of the edit.
@@ -58,7 +58,7 @@ key Right
 wait 400
 
 # COLUMN 8, WHICH IS THE WHOLE SETUP OF THIS CASE. The status bar's first panel
-# is `Format('%d: %d', [Doc.CaretLine, Doc.CaretCol])` (umainform.pas:4846),
+# is `Format('%d: %d', [Doc.CaretLine, Doc.CaretCol])` (umainform.pas:4864),
 # rewritten on every scCaretX/scCaretY (EditorStatusChange), and it is always
 # showing. If the seven Rights landed anywhere else -- a key the queue dropped,
 # a smart Home that moved off column 1 -- the `n` below goes into the middle of
@@ -82,7 +82,7 @@ shot 191-the-definition-completed-and-the-marker-with-it
 #
 # The needle stops at the parentheses on purpose: nothing below line 1 closes
 # this block, so the row carries `   (no end function yet)` after it
-# (umainform.pas:3071-3080), and the count of definitions is not what is being
+# (umainform.pas:3089-3098), and the count of definitions is not what is being
 # asked.
 text 1: measured()
 

@@ -16,9 +16,10 @@ unit uphosphorclock;
   not a duration.
 
   WHAT IT IS ON EACH PLATFORM. `QueryPerformanceCounter` on Windows, which is
-  documented monotonic and is typically the 10 MHz platform counter; and
+  documented monotonic and is typically the 10 MHz platform counter;
   `clock_gettime(CLOCK_MONOTONIC)` on Linux, which is the same guarantee and
-  nanosecond-denominated. Both are counted from an arbitrary origin, so only
+  nanosecond-denominated; and `clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)` on macOS,
+  the same again. All are counted from an arbitrary origin, so only
   DIFFERENCES mean anything -- which is why there is no `ClockNow` returning a
   time of day here, and why nothing in this unit can be used to stamp a file.
 
@@ -62,6 +63,13 @@ function ClockName: String;
 
 implementation
 
+{$IFDEF DARWIN}
+const
+  CLOCK_MONOTONIC_RAW = 4;     // time.h
+
+function clock_gettime_nsec_np(AClock: LongInt): QWord; cdecl; external 'c';
+{$ENDIF}
+
 var
   FOverheadNs: Double = -1;
   {$IFDEF WINDOWS}
@@ -81,9 +89,13 @@ begin
     clock_gettime(CLOCK_MONOTONIC, @TS);
     Result := Int64(TS.tv_sec) * 1000000000 + TS.tv_nsec;
     {$ELSE}
-    { NOT A PLATFORM THIS REPOSITORY BUILDS FOR, and a wrong answer that looks
-      right is worse than a build failure. }
-    Result := 0;
+      {$IFDEF DARWIN}
+      Result := Int64(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW));
+      {$ELSE}
+      { NOT A PLATFORM THIS REPOSITORY BUILDS FOR, and a wrong answer that looks
+        right is worse than a build failure. }
+      Result := 0;
+      {$ENDIF}
     {$ENDIF}
   {$ENDIF}
 end;
@@ -112,8 +124,9 @@ begin
   {$ELSE}
   { CLOCK_MONOTONIC is nanosecond-denominated. clock_getres would report the
     kernel's own answer, which on every configuration this runs on is 1 ns
-    because the clocksource is read directly rather than ticked. }
-  Result := 1.0;
+    because the clocksource is read directly rather than ticked. The counter of a
+    Mac with Apple's processor steps at 24 MHz. }
+  Result := {$IFDEF DARWIN}1000.0 / 24{$ELSE}1.0{$ENDIF};
   {$ENDIF}
 end;
 
@@ -152,7 +165,11 @@ begin
     {$IFDEF LINUX}
     Result := 'clock_gettime(CLOCK_MONOTONIC)';
     {$ELSE}
-    Result := 'none -- this platform has no clock here';
+      {$IFDEF DARWIN}
+      Result := 'clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)';
+      {$ELSE}
+      Result := 'none -- this platform has no clock here';
+      {$ENDIF}
     {$ENDIF}
   {$ENDIF}
 end;

@@ -5,6 +5,13 @@ which matter here more than usual, because several of the failures this project 
 already paid for do not look like build failures. They look like a build that never
 finishes.
 
+On **macOS**, `scripts/build.sh` ran for the first time on 2026-12-30, on a Mac mini with
+Apple's processor: Lazarus 4.8, FPC 3.2.4rc2, Cocoa. The build is clean, every check
+passes against a `phosphor` built there, and the selftest constructs every form. What
+nobody has done there yet is DRIVE the editor. `LAZBUILD` names the lazbuild to use, or a
+wrapper that adds `--lazarusdir` and `--ws=cocoa`. The shortcuts that are Ctrl elsewhere
+are Command there, but for Ctrl+Space.
+
 Everything below is Lazarus 4.8 with FPC 3.2.2 on Windows 11 and on Linux/gtk2. CI
 additionally builds and checks it on **Lazarus 3.6**, so the supported range is both.
 Those
@@ -446,8 +453,8 @@ unit's initialization section can start a thread.
 
 **`CompareFilenames`, never `=` or `SameText`, for paths.** The LazUtils function already
 knows that Windows is case-insensitive and Linux is not. Two behaviours depend on getting
-this right: "is this file already open in a tab" (`src/umainform.pas:1059`) and the
-recent-files list (`src/core/uphosphorsettings.pas:303`). Compare with `=` and Windows
+this right: "is this file already open in a tab" (`src/umainform.pas:1077`) and the
+recent-files list (`src/core/uphosphorsettings.pas:308`). Compare with `=` and Windows
 opens one file into two tabs; compare with `SameText` and Linux merges two genuinely
 different files.
 
@@ -455,7 +462,7 @@ different files.
 an AnsiString converted through the Windows system code page, so a path containing a
 non-ASCII character is mangled before the OS ever sees it and the child fails to start
 for a file that is plainly there. Trap 6, and both spawn sites obey it:
-`src/core/uphosphorrun.pas:259` for the run itself and `src/core/uphosphorhost.pas:118`
+`src/core/uphosphorrun.pas:566` for the run itself and `src/core/uphosphorhost.pas:118`
 for the `--version` probe.
 
 **Look at both widgetsets before shipping.** A layout that is right on win32 can collapse

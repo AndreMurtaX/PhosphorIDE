@@ -44,14 +44,14 @@ Nothing is done on a claim. An increment is complete when all five hold:
    pass `-vewn` in `CustomOptions`; a note is a defect until proven cosmetic, and it is
    never suppressed.
 2. **Two binaries, and they answer different questions.**
-   `bin/phosphoridetest` is **all green** -- 1149 checks on Windows and 1144 on Linux on 2026-12-30, exit 0: the
+   `bin/phosphoridetest` is **all green** -- 1149 checks on Windows and 1144 on Linux and macOS on 2026-12-30, exit 0: the
    five are about servers and drives, which only Windows has. The count is
    printed; if it went down, something was deleted. It is HERMETIC: it spawns
    nothing, needs no other repository, and runs the same on a machine that has
    never seen Phosphor. Keep it that way.
 
    `bin/phosphorcontract` runs the **real `phosphor` binary** and asserts the
-   shapes this editor parses -- 172 checks on Windows and 173 on Linux on
+   shapes this editor parses -- 172 checks on Windows and macOS and 173 on Linux on
    2026-12-30, and the difference is deliberate: whether an echoed path is case-folded is a
    question that only exists on a case-insensitive filesystem, so the same
    property is asserted through a refusal on the other one. Everything in the other program
@@ -478,7 +478,7 @@ the bar.
   already knows that Windows is case-insensitive and Linux is not, which is one fewer
   platform rule spelled out by hand. Three sites depend on it:
   `uphosphorhost.pas:223` (de-duplicating host candidates),
-  `uphosphorsettings.pas:303` (the recent list) and `umainform.pas:1059` (is this file
+  `uphosphorsettings.pas:308` (the recent list) and `umainform.pas:1077` (is this file
   already open -- get it wrong and two tabs of one file quietly diverge).
 - **A discovered host path is never written back to the settings.** Empty `HostPath`
   means "search on every start". Writing a lucky guess back freezes a decision the user

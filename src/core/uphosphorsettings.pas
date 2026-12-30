@@ -139,12 +139,17 @@ begin
   {$IFDEF WINDOWS}
   FontName := 'Consolas';
   {$ELSE}
+  {$IFDEF DARWIN}
+  FontName := 'Menlo';
+  {$ELSE}
   { A fontconfig alias, so it resolves to whatever monospaced face the
     distribution actually installed. A concrete name like 'DejaVu Sans Mono' is
     a guess about someone else's machine. }
   FontName := 'Monospace';
   {$ENDIF}
-  FontSize := 10;
+  {$ENDIF}
+  { A point is a pixel on a Mac, and 4/3 of one elsewhere. }
+  FontSize := {$IFDEF DARWIN}13{$ELSE}10{$ENDIF};
   TabWidth := 4;
   UseSpaces := True;
   ShowLineNumbers := True;

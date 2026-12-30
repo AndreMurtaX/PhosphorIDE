@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Build PhosphorIDE and prove the build is worth having, on Linux.
+# Build PhosphorIDE and prove the build is worth having, on Linux and macOS.
 #
 #   bash scripts/build.sh              debug build + checks
 #   bash scripts/build.sh --release    optimised, stripped
 #   bash scripts/build.sh --no-checks  build only
 #   bash scripts/build.sh --require-host   the host contract check may not skip
+#   LAZBUILD=/path/to/lazbuild bash scripts/build.sh   that one, or a wrapper of it
 #
 # The same three checks as scripts/build.ps1, for the same reasons, with one
 # difference that matters here: --selftest CONSTRUCTS FORMS, and constructing an
@@ -45,7 +46,7 @@ fail() {
     exit 1
 }
 
-lazbuild="$(command -v lazbuild || true)"
+lazbuild="${LAZBUILD:-$(command -v lazbuild || true)}"
 if [ -z "$lazbuild" ]; then
     for candidate in /usr/bin/lazbuild /usr/local/bin/lazbuild "$HOME/lazarus/lazbuild"; do
         [ -x "$candidate" ] && lazbuild="$candidate" && break
@@ -122,7 +123,7 @@ fi
 
 echo ""
 echo "form streaming (--selftest)"
-if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
+if [ "$(uname)" != Darwin ] && [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
     echo "  SKIPPED: no display. Constructing an LCL form needs one under gtk2."
     echo "  Run under xvfb-run to include this check:"
     echo "    xvfb-run -a bash scripts/build.sh"

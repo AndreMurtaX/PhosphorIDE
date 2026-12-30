@@ -100,7 +100,7 @@ type
   { Parked in fpAccept until the debuggee connects or the listening socket is
     closed under it. Closing the listener is how Stop wakes this thread; the
     accept then fails and the loop ends, which is the same wake-and-join
-    discipline uphosphorrun.pas:616-655 uses on the child's pipes. }
+    discipline uphosphorrun.pas:618-657 uses on the child's pipes. }
   TDebugAcceptThread = class(TThread)
   private
     FOwner: TDebugTransport;
@@ -194,6 +194,9 @@ implementation
 const
   ReadBufferSize  = 4096;
 
+type
+  TReadBuffer = array[0..ReadBufferSize - 1] of Byte;
+
 { ------------------------------------------------------------ accept thread - }
 
 constructor TDebugAcceptThread.Create(AOwner: TDebugTransport);
@@ -280,7 +283,7 @@ var
   len: TSockLen;
   h: LongInt;
 begin
-  FillChar(addr{%H-}, SizeOf(addr), 0);
+  addr := Default(TInetSockAddr);
   len := SizeOf(addr);
   h := fpAccept(FOwner.FListenSock, @addr, @len);
   if Terminated then
@@ -315,17 +318,16 @@ end;
 
 procedure TDebugReadThread.Execute;
 var
-  buf: array[0..ReadBufferSize - 1] of Byte;
+  buf: TReadBuffer;
   n: LongInt;
   chunk: String;
 begin
-  FillChar(buf{%H-}, SizeOf(buf), 0);
+  buf := Default(TReadBuffer);
   while not Terminated do
   begin
     n := fpRecv(FOwner.FPeerSock, @buf[0], SizeOf(buf), 0);
     if n <= 0 then Break;      // the debuggee closed, or the socket went away
-    SetLength(chunk, n);
-    Move(buf[0], chunk[1], n);
+    SetString(chunk, PAnsiChar(@buf[0]), n);
     FOwner.Deposit(chunk);
   end;
   FOwner.NoteEnd();
@@ -359,7 +361,7 @@ begin
   { BEFORE the bind, and long before the caller spawns anything. }
   MakeSocketPrivate(FListenSock);
 
-  FillChar(addr{%H-}, SizeOf(addr), 0);
+  addr := Default(TInetSockAddr);
   addr.sin_family := AF_INET;
   addr.sin_port := 0;                              // the kernel picks
   addr.sin_addr.s_addr := htonl($7F000001);        // 127.0.0.1, loopback only
@@ -374,7 +376,7 @@ begin
 
   { THE STEP TInetServer DOES NOT TAKE. Without it the bind above is useless:
     port 0 means "give me one", and this is the only way to learn which. }
-  FillChar(addr, SizeOf(addr), 0);
+  addr := Default(TInetSockAddr);
   len := SizeOf(addr);
   if fpGetSockName(FListenSock, @addr, @len) <> 0 then
   begin
@@ -489,7 +491,7 @@ var
   connected, ended, over: Boolean;
 begin
   { ASK WHETHER THE PEER FINISHED BEFORE TAKING WHAT IT LEFT -- the ordering rule
-    at uphosphorrun.pas:527-535. The other way round loses the last frames: the
+    at uphosphorrun.pas:687-696. The other way round loses the last frames: the
     reader can deposit and end between the two reads, and a drain that checked
     "ended" first would then return without collecting them. }
   FLock.Acquire();

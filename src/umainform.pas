@@ -652,7 +652,25 @@ const
 { ---------------------------------------------------------------- lifecycle -- }
 
 procedure TFrmMain.FormCreate(Sender: TObject);
+{$IFDEF DARWIN}
+var
+  I: Integer;
+  Key: Word;
+  Shift: TShiftState;
+{$ENDIF}
 begin
+  {$IFDEF DARWIN}
+  { WHAT IS Ctrl ELSEWHERE IS Command ON A MAC. Not Space, where Command opens the
+    system's own search: completion stays at Ctrl+Space. }
+  for I := 0 to ActionList1.ActionCount - 1 do
+  begin
+    ShortCutToKey(TAction(ActionList1.Actions[I]).ShortCut, Key, Shift);
+    if (ssCtrl in Shift) and (Key <> VK_SPACE) then
+      TAction(ActionList1.Actions[I]).ShortCut :=
+        Menus.ShortCut(Key, Shift - [ssCtrl] + [ssMeta]);
+  end;
+  {$ENDIF}
+
   { THE ICONS ARE DECODED, NOT STREAMED. ImagesToolbar is empty in the .lfm on
     purpose -- a TImageList streams its pictures as one binary blob, and a blob
     in a form file people edit by hand cannot be reviewed or diffed. The list is

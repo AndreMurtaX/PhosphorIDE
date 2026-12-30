@@ -35,7 +35,7 @@ uses
     creates no window and touches no canvas; it only needs Graphics to compile,
     because a highlighter's colours are TColor. }
   InterfaceBase,
-  {$IFDEF WINDOWS}Win32Int,{$ELSE}Gtk2Int,{$ENDIF}
+  {$IFDEF WINDOWS}Win32Int,{$ELSE}{$IFDEF DARWIN}CocoaInt, CocoaWSFactory,{$ELSE}Gtk2Int,{$ENDIF}{$ENDIF}
   SysUtils, Classes,
   uphosphorlang, uphosphormsg, usynphosphor, udebugproto, ubreakpoints, uwatchlist,
   uphosphorcomplete,
@@ -3976,7 +3976,7 @@ begin
 
     peer := fpSocket(AF_INET, SOCK_STREAM, 0);
     Check('the debuggee side opens a socket', peer >= 0);
-    FillChar(addr{%H-}, SizeOf(addr), 0);
+    addr := Default(TInetSockAddr);
     addr.sin_family := AF_INET;
     addr.sin_port := htons(port);
     addr.sin_addr.s_addr := htonl($7F000001);
@@ -4129,7 +4129,7 @@ begin
 
     sink.Frames.Clear;
     SetLength(s, 64 * 1024);
-    FillChar(s[1], Length(s), Ord('x'));
+    s := StringOfChar('x', Length(s));
     over := False;
     for n := 1 to 20 do
       if fpSend(peer, @s[1], Length(s), 0) <= 0 then

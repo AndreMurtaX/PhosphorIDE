@@ -397,17 +397,21 @@ begin
     is the same and still holds: the name comes back exactly as typed, in the
     refusal instead of in a source error. Asserting the Windows shape there was a
     red run on 2026-09-17 -- a fixture that assumed one filesystem's rules, in a
-    repository whose own CompareFilenames rule exists because the two differ. }
+    repository whose own CompareFilenames rule exists because the two differ.
+
+    AND IT IS THE DISK THAT IS ASKED, NOT THE SYSTEM: a Mac's folds case as
+    Windows does, found by the first run there, on 2026-12-30. }
   R := Go('DIVZERO.BAS', ['run', 'DIVZERO.BAS']);
-  {$IFDEF WINDOWS}
-  ShapeEq('path echo (case)', 'the echo is not case-folded to the real name',
-    'DIVZERO.BAS', ParsedPathOf(FirstLine(R.StdErr)));
-  {$ELSE}
-  ShapeEqInt('path echo (case)', 'a case-different name is simply not there',
-    2, R.ExitCode);
-  ShapeEq('path echo (case)', 'and the refusal still echoes it verbatim',
-    'phosphor: file not found: DIVZERO.BAS', FirstLine(R.StdErr));
-  {$ENDIF}
+  if FileExistsUTF8(IncludeTrailingPathDelimiter(WorkDir) + 'DIVZERO.BAS') then
+    ShapeEq('path echo (case)', 'the echo is not case-folded to the real name',
+      'DIVZERO.BAS', ParsedPathOf(FirstLine(R.StdErr)))
+  else
+  begin
+    ShapeEqInt('path echo (case)', 'a case-different name is simply not there',
+      2, R.ExitCode);
+    ShapeEq('path echo (case)', 'and the refusal still echoes it verbatim',
+      'phosphor: file not found: DIVZERO.BAS', FirstLine(R.StdErr));
+  end;
 
   Abs := IncludeTrailingPathDelimiter(WorkDir) + 'divzero.bas';
   R := Go(Abs, ['run', Abs]);
