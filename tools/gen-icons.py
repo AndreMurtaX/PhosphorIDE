@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Draw the toolbar icons and write src/core/uphosphoricons.pas.
+"""Draw the toolbar icons and write src/core/uphosphoricons.pas, and draw the
+icon of the program: src/phosphoride.ico, with tools/app-icon.png to look at.
 
     python tools/gen-icons.py            regenerate the unit
     python tools/gen-icons.py --check    fail if the unit is not what this
@@ -49,6 +50,8 @@ import zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'src', 'core', 'uphosphoricons.pas')
 PREVIEW = os.path.join(ROOT, 'tools', 'icons-preview.png')
+APP = os.path.join(ROOT, 'src', 'phosphoride.ico')
+APP_PREVIEW = os.path.join(ROOT, 'tools', 'app-icon.png')
 SIZES = (16, 24)
 
 # ----------------------------------------------------------------- palette --
@@ -319,6 +322,93 @@ ICONS = (
 )
 
 
+# ------------------------------------------------- the icon of the program --
+# A prompt on the glass of a green tube: what `phosphor` was before it was a
+# language. Unlike the ones above it is drawn with soft edges, because it goes to
+# 256 px, and each size is drawn on its own: a small one has thicker strokes.
+APP_SIZES = (16, 20, 24, 32, 40, 48, 64, 256)
+GLASS_TOP, GLASS_LOW = (0x1D, 0x33, 0x2A), (0x0A, 0x14, 0x10)
+RIM = (0x3C, 0x6B, 0x55)
+GLOW = (0x4D, 0xF0, 0x9A)
+
+
+def app_icon(size):
+    """Rows of (r, g, b, a), from the distance to each shape."""
+    thick = 0.085 if size > 24 else 0.105
+    strokes = (((0.27, 0.30), (0.48, 0.50)), ((0.48, 0.50), (0.27, 0.70)),
+               ((0.56, 0.71), (0.75, 0.71)))
+
+    def to_line(x, y, a, b):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        t = ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)
+        t = max(0.0, min(1.0, t))
+        return ((x - a[0] - t * dx) ** 2 + (y - a[1] - t * dy) ** 2) ** 0.5
+
+    def to_box(x, y, half, r):
+        qx, qy = abs(x - 0.5) - half + r, abs(y - 0.5) - half + r
+        return ((max(qx, 0) ** 2 + max(qy, 0) ** 2) ** 0.5 +
+                min(max(qx, qy), 0) - r)
+
+    def over(base, top, how):
+        return tuple(b + (t - b) * how for b, t in zip(base, top))
+
+    def inside(d):
+        return max(0.0, min(1.0, 0.5 - d * size))
+
+    rows = []
+    for j in range(size):
+        row = []
+        for i in range(size):
+            x, y = (i + 0.5) / size, (j + 0.5) / size
+            box = to_box(x, y, 0.47, 0.20)
+            colour = over(GLASS_TOP, GLASS_LOW, y)
+            colour = over(colour, RIM, 1 - inside(box + max(1.0 / size, 0.018)))
+            d = min(to_line(x, y, a, b) for a, b in strokes) - thick / 2
+            if size >= 32:
+                colour = over(colour, GLOW, 0.34 * max(0.0, 1 - max(d, 0) / 0.13) ** 2)
+            colour = over(colour, GLOW, inside(d))
+            row.append(tuple(int(round(v)) for v in colour) +
+                       (int(round(255 * inside(box))),))
+        rows.append(row)
+    return rows
+
+
+def app_png(size):
+    c = Canvas(size)
+    c.px = app_icon(size)
+    return c.png()
+
+
+def app_bmp(size):
+    """What an .ico holds for a small size: upside down, BGRA, and a mask."""
+    out = bytearray(struct.pack('<IiiHHIIiiII', 40, size, size * 2, 1, 32,
+                                0, 0, 0, 0, 0, 0))
+    rows = app_icon(size)
+    for row in reversed(rows):
+        for r, g, b, a in row:
+            out += bytes((b, g, r, a))
+    wide = (size + 31) // 32 * 4
+    for row in reversed(rows):
+        bits = bytearray(wide)
+        for x, px in enumerate(row):
+            if px[3] < 128:
+                bits[x // 8] |= 0x80 >> (x % 8)
+        out += bits
+    return bytes(out)
+
+
+def app_ico():
+    # Only the 256 is a PNG. The LCL takes any other for a bitmap, and the program
+    # then stops at a dialog before it has a window (2026-12-30).
+    images = [app_bmp(s) if s < 256 else app_png(s) for s in APP_SIZES]
+    head = struct.pack('<HHH', 0, 1, len(images))
+    at = len(head) + 16 * len(images)
+    for s, blob in zip(APP_SIZES, images):
+        head += struct.pack('<BBBBHHII', s % 256, s % 256, 0, 0, 1, 32, len(blob), at)
+        at += len(blob)
+    return head + b''.join(images)
+
+
 # ------------------------------------------------------------------ output --
 def pascal_bytes(name, blob):
     out = ['  %s: array[0..%d] of Byte = (' % (name, len(blob) - 1)]
@@ -545,6 +635,7 @@ def main():
     arg = sys.argv[1] if len(sys.argv) > 1 else ''
     text = build_unit()
     sheet, sw, sh = preview_png()
+    app = ((APP, app_ico()), (APP_PREVIEW, app_png(256)))
     sizes = ' and '.join(str(s) for s in SIZES)
 
     if arg == '--check':
@@ -567,12 +658,20 @@ def main():
                   'reviewable form these icons have, so it is not allowed to '
                   'drift from them. Rerun tools/gen-icons.py.')
             return 1
+        for path, blob in app:
+            if not os.path.exists(path) or io.open(path, 'rb').read() != blob:
+                print('%s is not what tools/gen-icons.py draws; rerun it'
+                      % os.path.basename(path))
+                return 1
         print('uphosphoricons.pas is current (%d icons, %s px)'
               % (len(ICONS), sizes))
         return 0
 
     io.open(OUT, 'w', encoding='utf-8', newline='').write(text)
     io.open(PREVIEW, 'wb').write(sheet)
+    for path, blob in app:
+        io.open(path, 'wb').write(blob)
+        print('wrote %s' % path)
     print('wrote %s (%d icons at %s px)' % (OUT, len(ICONS), sizes))
     print('wrote %s (%dx%d)' % (PREVIEW, sw, sh))
     return 0

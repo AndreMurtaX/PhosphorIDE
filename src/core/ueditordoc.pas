@@ -497,6 +497,9 @@ begin
 
   FFileName := ExpandFileNameUTF8(APath);
   FEdit.Modified := False;
+  { The bar of a changed line goes from yellow to green. `Modified` does not do it, and
+    until 2026-12-30 a line stayed yellow for good. }
+  FEdit.MarkTextAsSaved;
 end;
 
 function TEditorDoc.IsUntitled: Boolean;

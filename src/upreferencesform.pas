@@ -16,7 +16,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, StdCtrls, ExtCtrls, ComCtrls, Dialogs,
-  Spin, uphosphorsettings;
+  Spin, uphosphorsettings, ulookcolors;
 
 type
 
@@ -29,7 +29,8 @@ type
     BtnOK: TButton;
     ChkClearOutput: TCheckBox;
     ChkCurrentLine: TCheckBox;
-    ChkDark: TCheckBox;
+    CmbLook: TComboBox;
+    LblLook: TLabel;
     CmbCompletion: TComboBox;
     LblCompletion: TLabel;
     ChkLineNumbers: TCheckBox;
@@ -99,7 +100,7 @@ begin
   ChkLineNumbers.Checked := FSettings.ShowLineNumbers;
   ChkCurrentLine.Checked := FSettings.HighlightCurrentLine;
   SpinRightMargin.Value := FSettings.RightMargin;
-  ChkDark.Checked := FSettings.DarkTheme;
+  CmbLook.ItemIndex := Ord(FSettings.Look);
   { CLAMPED ON THE WAY IN AS WELL AS ON THE WAY OUT OF THE FILE. The settings
     unit already refuses a value outside 0..2, and a combo box with three items
     refuses one too -- but ItemIndex := 7 is silently -1, which would then be
@@ -131,7 +132,8 @@ begin
   FSettings.ShowLineNumbers := ChkLineNumbers.Checked;
   FSettings.HighlightCurrentLine := ChkCurrentLine.Checked;
   FSettings.RightMargin := SpinRightMargin.Value;
-  FSettings.DarkTheme := ChkDark.Checked;
+  if CmbLook.ItemIndex >= 0 then
+    FSettings.Look := TLook(CmbLook.ItemIndex);
   { -1 is what a combo answers when nothing is chosen, and it is not a tier. }
   if CmbCompletion.ItemIndex >= 0 then
     FSettings.CompletionTier := CmbCompletion.ItemIndex;

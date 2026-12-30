@@ -56,7 +56,6 @@ type
     FSaid: TLabel;
     FAccept, FDiscard: TButton;
     FLines: TDiffLines;
-    FDark: Boolean;
     procedure Paint_(Sender: TObject; ALine: Integer; var ASpecial: Boolean;
       AMarkup: TSynSelectedColor);
     procedure Number(Sender: TSynGutterLineNumber; ALine: Integer; out AText: String;
@@ -64,7 +63,7 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     procedure Fill(const AChange: TAiChange; AHighlighter: TSynCustomHighlighter;
-      const AFont: String; ASize: Integer; ADark, AMayAct: Boolean);
+      const AFont: String; ASize: Integer; AMayAct: Boolean);
     function LineCount: Integer;
   end;
 
@@ -90,7 +89,7 @@ function CostWords(ACost: Double): String;
 implementation
 
 uses
-  LazUTF8, fpjson;
+  LazUTF8, fpjson, udark;
 
 resourcestring
   SSettings = 'Assistant Settings';
@@ -629,14 +628,13 @@ begin
 end;
 
 procedure TFrmAiDiff.Fill(const AChange: TAiChange; AHighlighter: TSynCustomHighlighter;
-  const AFont: String; ASize: Integer; ADark, AMayAct: Boolean);
+  const AFont: String; ASize: Integer; AMayAct: Boolean);
 var
   L: TDiffLine;
   Plus, Minus: Integer;
   All: TStringList;
 begin
   Caption := AChange.Path;
-  FDark := ADark;
   FAccept.Enabled := AMayAct;
   FDiscard.Enabled := AMayAct;
   FLines := DiffLines(AChange.Old, AChange.New);
@@ -649,13 +647,7 @@ begin
     FSaid.Caption := FSaid.Caption + SMovedToo;
   FEdit.Font.Name := AFont;
   FEdit.Font.Size := ASize;
-  FEdit.Color := clWhite;
-  FEdit.Font.Color := clBlack;
-  if ADark then
-  begin
-    FEdit.Color := clBlack;
-    FEdit.Font.Color := clWhite;
-  end;
+  DressEditor(FEdit);
   if SameText(ExtractFileExt(AChange.Path), '.bas') then
     FEdit.Highlighter := AHighlighter;
   All := TStringList.Create;
@@ -685,7 +677,7 @@ begin
   { Without this the letters are of a selection: white. }
   AMarkup.Foreground := clNone;
   if ASpecial then
-    AMarkup.Background := Backs[FDark, FLines[ALine - 1].Kind];
+    AMarkup.Background := Backs[DarkNow, FLines[ALine - 1].Kind];
 end;
 
 { The number of the line and what became of it, for who does not tell the colours. }

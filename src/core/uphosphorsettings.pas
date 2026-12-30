@@ -24,7 +24,7 @@ unit uphosphorsettings;
 interface
 
 uses
-  Classes, SysUtils;
+  Classes, SysUtils, ulookcolors;
 
 const
   MaxRecentFiles = 12;
@@ -48,7 +48,7 @@ type
     ShowLineNumbers: Boolean;
     HighlightCurrentLine: Boolean;
     RightMargin: Integer;
-    DarkTheme: Boolean;
+    Look: TLook;
 
     { HOW FAR UP THE TIERS COMPLETION MAY REACH, as the ordinal of
       TPhosphorTier: 0 core only, 1 core and package, 2 everything.
@@ -110,13 +110,16 @@ function DefaultSettingsFileName: String;
 implementation
 
 uses
-  IniFiles, LazFileUtils;
+  IniFiles, LazFileUtils, LazUTF8;
 
 function DefaultSettingsFileName: String;
 begin
   { GetAppConfigDir(False) already answers per-platform: %APPDATA%\<app>\ on
     Windows, ~/.config/<app>/ on Linux. The application name is set in the .lpr. }
-  Result := IncludeTrailingPathDelimiter(GetAppConfigDir(False)) + 'phosphoride.ini';
+  Result := GetEnvironmentVariableUTF8('PHOSPHORIDE_CONFIG');
+  { For a second one that must not touch the settings of the first, such as in a test. }
+  if Result = '' then
+    Result := IncludeTrailingPathDelimiter(GetAppConfigDir(False)) + 'phosphoride.ini';
 end;
 
 constructor TPhosphorSettings.Create(const AFileName: String);
@@ -163,7 +166,7 @@ begin
   ShowLineNumbers := True;
   HighlightCurrentLine := True;
   RightMargin := 0;         // off: Phosphor has no line-length convention
-  DarkTheme := False;
+  Look := lkSystem;
   CompletionTier := 1;      // core + package; see the field's note
 
   SaveBeforeRun := True;
@@ -206,7 +209,11 @@ begin
       ShowLineNumbers := Ini.ReadBool('editor', 'linenumbers', ShowLineNumbers);
       HighlightCurrentLine := Ini.ReadBool('editor', 'currentline', HighlightCurrentLine);
       RightMargin := Ini.ReadInteger('editor', 'rightmargin', RightMargin);
-      DarkTheme := Ini.ReadBool('editor', 'dark', DarkTheme);
+      Look := LookFrom(Ini.ReadString('window', 'theme', ''));
+      { From before 2026-12-30, when dark was only the text. False was what it had unless
+        somebody chose, so it says nothing. }
+      if not Ini.ValueExists('window', 'theme') and Ini.ReadBool('editor', 'dark', False) then
+        Look := lkDark;
       CompletionTier := Ini.ReadInteger('editor', 'completiontier', CompletionTier);
       { An .ini is a file a person can edit, so the value that comes back is an
         input and not a promise. }
@@ -273,7 +280,8 @@ begin
       Ini.WriteBool('editor', 'linenumbers', ShowLineNumbers);
       Ini.WriteBool('editor', 'currentline', HighlightCurrentLine);
       Ini.WriteInteger('editor', 'rightmargin', RightMargin);
-      Ini.WriteBool('editor', 'dark', DarkTheme);
+      Ini.WriteString('window', 'theme', LOOK_NAMES[Look]);
+      Ini.DeleteKey('editor', 'dark');
       Ini.WriteInteger('editor', 'completiontier', CompletionTier);
 
       Ini.WriteBool('run', 'savefirst', SaveBeforeRun);

@@ -273,7 +273,7 @@ begin
   try
     if ADark then
     begin
-      FCommentAttri.Foreground := $808080;
+      FCommentAttri.Foreground := $989898;
       FCommentAttri.Style := [fsItalic];
       FStringAttri.Foreground := $7CD68A;
       FNumberAttri.Foreground := $B5CEA8;

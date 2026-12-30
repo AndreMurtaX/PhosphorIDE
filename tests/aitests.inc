@@ -1,7 +1,7 @@
 { ---------------------------------------------------------- the assistant - }
 
 const
-  TestKey = 'sk-ant-test-0123456789abcdefghijklmnopqrstuv';
+  TestKey = 'sk-an' + 't-test-0123456789abcdefghijklmnopqrstuv';
 
 { A failure in one word, so that a check that is red says which one it was. }
 function FailureName(A: TFailure): String;
@@ -952,8 +952,10 @@ end;
 { ---- OpenAI and Google ---- }
 
 const
-  OpenAiKey = 'sk-proj-test-0123456789abcdefghijklmnopqrstuvwxyz';
-  GoogleKey = 'AIzaTest0123456789abcdefghijklmnopqrstu';
+  { INVENTED, AND CUT IN TWO: whole, they look like keys to whoever scans a public
+    repository, and on 2026-12-30 GitHub raised an alert about one. }
+  OpenAiKey = 'sk-pro' + 'j-test-0123456789abcdefghijklmnopqrstuvwxyz';
+  GoogleKey = 'AI' + 'zaTest0123456789abcdefghijklmnopqrstu';
 
 { An answer in events, each one a JSON. }
 function Events(const AAll: array of String): TReply;
@@ -1043,14 +1045,14 @@ begin
   Check('a key of OpenAI is one', LooksLikeKey(OpenAiKey, skOpenAI));
   Check('  and one of Anthropic is not', not LooksLikeKey(TestKey, skOpenAI) and
     KeyOfAnother(TestKey, skOpenAI, Other) and (Other = skAnthropic));
-  Check('  nor one of DeepSeek', KeyOfAnother('sk-0123456789abcdef0123456789abcdef', skOpenAI, Other) and
+  Check('  nor one of DeepSeek', KeyOfAnother('sk-' + '0123456789abcdef0123456789abcdef', skOpenAI, Other) and
     (Other = skDeepSeek));
   Check('  and it is not of DeepSeek', KeyOfAnother(OpenAiKey, skDeepSeek, Other) and (Other = skOpenAI));
   { In two pieces, or GitHub takes it for a true one and refuses the push. }
   Check('  nor is an old one', KeyOfAnother('sk-0123456789abcdefghijT3Blb' + 'kFJ0123456789abcdefghij', skDeepSeek, Other) and
     (Other = skOpenAI));
   Check('both keys of Google are', LooksLikeKey(GoogleKey, skGoogle) and
-    LooksLikeKey('AQ.Test0123456789_abcdefghijklmnopqrstu', skGoogle));
+    LooksLikeKey('AQ' + '.Test0123456789_abcdefghijklmnopqrstu', skGoogle));
   Check('  and are told from the others', KeyOfAnother(GoogleKey, skOpenAI, Other) and (Other = skGoogle) and
     KeyOfAnother(OpenAiKey, skGoogle, Other) and (Other = skOpenAI));
   Check('  but a long word is of nobody', not KeyOfAnother(StringOfChar('x', 40), skAnthropic, Other));
@@ -1256,6 +1258,8 @@ begin
       CheckEq('the instructions', 'Be good.',
         Own.Objects['systemInstruction'].Arrays['parts'].Objects[0].Strings['text']);
       Check('nothing that it does not know', (Own.Find('model') = nil) and (Own.Find('stream') = nil));
+      CheckEq('how much it thinks', 'medium',
+        Own.Objects['generationConfig'].Objects['thinkingConfig'].Strings['thinkingLevel']);
       CheckEq('a tool', 'run', Own.Arrays['tools'].Objects[0].Arrays['functionDeclarations'].Objects[0].Strings['name']);
       A := Own.Arrays['contents'];
       Check('who speaks', (A.Objects[0].Strings['role'] = 'user') and (A.Objects[1].Strings['role'] = 'model'));
@@ -1320,6 +1324,18 @@ begin
       '"details":[{"@type":"x","retryDelay":"34.2s"}]}}')));
     CheckEqInt('  how long to wait is in its words', 35, I);
     Check('  and the person reads them', Pos('current quota', Words) > 0);
+    CheckEq('a model that is not for a key without billing', 'faCredit', Fails(skGoogle, Reply(429,
+      '{"error":{"code":429,"message":"Quota exceeded for metric: x/generate_content_free_tier_input_token_count, limit: 0, model: gemini-4-carbon","status":"RESOURCE_EXHAUSTED"}}')));
+    Check('  and the person is told so', Pos('billing', Words) > 0);
+    { As the true service answered on 2026-12-30, after twenty requests. }
+    CheckEq('the free use of a day', 'faCredit', Fails(skGoogle, Reply(429,
+      '{"error":{"code":429,"message":"You exceeded your current quota. Please retry in 12h53m16.2s.","status":"RESOURCE_EXHAUSTED",' +
+      '"details":[{"@type":"x","violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier","quotaValue":"20"}]},' +
+      '{"@type":"y","retryDelay":"46396s"}]}}')));
+    Check('  is not one to try again in a minute', (Pos('today', Words) > 0) and (Pos('minute', Words) = 0));
+    CheckEq('  and one of a minute still is', 'faTooMany', Fails(skGoogle, Reply(429,
+      '{"error":{"code":429,"message":"x","status":"RESOURCE_EXHAUSTED",' +
+      '"details":[{"@type":"x","violations":[{"quotaId":"GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]}]}}')));
     CheckEq('no credit', 'faCredit', Fails(skGoogle, Reply(402, '{"error":{"code":"payment_required","message":"x"}}')));
     CheckEq('too long', 'faTooLarge', Fails(skGoogle, Reply(400,
       '{"error":{"code":400,"message":"The input token count (2000000) exceeds the maximum number of tokens allowed (1048576).","status":"INVALID_ARGUMENT"}}')));

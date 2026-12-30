@@ -534,10 +534,10 @@ Two things must be right or the session will fail in ways that look like host bu
 **What.** Drive `TDebugState` (`src/core/udebugsession.pas:52-59`) from the inbound events;
 wire the six actions that already exist and are greyed out -- `ActDebugStart`, `ActStepOver`,
 `ActStepInto`, `ActStepOut`, `ActContinue`, `ActDebugStop`, all handled in
-`RefreshDebugActions` at `src/umainform.pas:1227`; send the breakpoint set on launch and on
+`RefreshDebugActions` at `src/umainform.pas:1236`; send the breakpoint set on launch and on
 every change; and paint the line execution is stopped on.
 
-**The marker is nearly free.** `EditorSpecialLineMarkup` (`src/umainform.pas:1324`) already
+**The marker is nearly free.** `EditorSpecialLineMarkup` (`src/umainform.pas:1333`) already
 colours breakpoint lines by looking a number up in a short sorted array, and the same handler
 answers for the stopped line. The precedence matters: a line that is both a breakpoint and
 the stopped line must read as **stopped**, or the user cannot see where they are. Keep the
@@ -563,7 +563,7 @@ says so -- not a request the other end will refuse. That is the entire reason
 - The greyed-out state is driven by `Capabilities`, not by a constant.
 - Stop terminates: `disconnect` with `terminate: true`, the child is gone, the marker is
   cleared, the editor is in `dsIdle`.
-- **The honest path survives the happy one.** `ActDebugWhy` (`src/umainform.pas:3678`) still
+- **The honest path survives the happy one.** `ActDebugWhy` (`src/umainform.pas:3688`) still
   shows a correct sentence against a host with no debug subcommand.
 - Inserting a line above a breakpoint while stopped re-sends the set, and the host stops on
   the statement the user chose rather than the one below it.
@@ -630,7 +630,7 @@ other repository any more. Two things found on 2026-09-16 belong with it:
 carries `Index`, `Name` (the function's name, or `(main)`), `Path` and `Line`
 (`src/core/udebugproto.pas:98-104`, parsed at `:354-377`).
 
-Double-click jumps through `GotoSource` (`src/umainform.pas:1132`) rather than a second
+Double-click jumps through `GotoSource` (`src/umainform.pas:1141`) rather than a second
 navigator, because that is the one place that clamps a line past the end of a file -- and a
 line number may in principle exceed the file's line count -- though the example this
 sentence used to give, an unterminated block in a three-line file reporting line 4,
@@ -808,7 +808,7 @@ which is why it is a good thing to pick up when something else is blocked.
 single-resolution image list is scaled by the widgetset, and the two widgetsets scale
 differently -- one gives a blurred mark and the other gives a missing one, and neither is a
 build failure, so nobody finds out until a screenshot arrives from the other platform.
-`Application.Scaled` is `True` (`src/phosphoride.lpr:740`), so this is live on the first run
+`Application.Scaled` is `True` (`src/phosphoride.lpr:795`), so this is live on the first run
 on a high-DPI Windows machine.
 
 **Done when.** The toolbar renders sharp at 100% and 150% scaling on Windows and on gtk2;
@@ -869,10 +869,10 @@ a different pane on the second run.
 with double-click to jump.
 
 **Why.** Find, Find Next and Replace are all scoped to the active buffer
-(`src/umainform.pas:708-764`). A program that spans files, or a search of the Phosphor
+(`src/umainform.pas:715-771`). A program that spans files, or a search of the Phosphor
 examples, has no answer today short of leaving the editor.
 
-**The jump is already built.** `ListProblemsDblClick` (`src/umainform.pas:2068`) resolves a
+**The jump is already built.** `ListProblemsDblClick` (`src/umainform.pas:2077`) resolves a
 path and calls `GotoSource` (`:2036`). Reuse `GotoSource`; do not write a second navigator.
 
 **Do not walk a tree on the main thread.** The one rule `umainform` exists to keep is that
@@ -1080,7 +1080,7 @@ name; the gtk2 script cannot read text back -- that VM has no text reader, only 
 **What.** A pane that runs `phosphor` with no arguments and feeds it a line at a time. A bare
 `phosphor` is a REPL whose variables and functions persist across lines, which is the one
 thing Run cannot offer: Run hands the host a **file**
-(`EnsureSavedForRun`, `src/umainform.pas:1227`) and every run starts from nothing.
+(`EnsureSavedForRun`, `src/umainform.pas:1236`) and every run starts from nothing.
 
 **Most of it exists.** `TPhosphorRunner` already spawns, reads both pipes on their own
 threads, and writes to the child's stdin (`SendInput`, `src/core/uphosphorrun.pas:776`); the
@@ -1095,7 +1095,7 @@ line -- as `pmkReplError`, and correctly refuses to treat it as a jump target.
   runner already handles that case: `DrainTimer` counts drains in which a stream produced
   nothing and `FlushPrompt` emits the unterminated tail after two of them
   (`src/core/uphosphorrun.pas:670-681`), marked `ACompleteLine=False`; `RunnerOutput`
-  (`src/umainform.pas:1432`) already appends such a fragment to the pane and already
+  (`src/umainform.pas:1441`) already appends such a fragment to the pane and already
   refuses to hand it to `uphosphormsg`, because a parser fed half of
   `phosphor: x.bas:2: unexpected token` finds no error at all. So the prompt will arrive,
   about 80 ms late, which is invisible. What is untested is the whole path: no check and
@@ -1105,7 +1105,7 @@ line -- as `pmkReplError`, and correctly refuses to treat it as a jump target.
   executable. That is a recorded trap in the Phosphor repository, and it weighs more here
   because the editor starts the process on the user's behalf. The pane must `CloseInput` and
   then terminate the child when the pane closes, when the editor closes, and when the host
-  path changes -- and `FormCloseQuery` (`src/umainform.pas:759`) must count a REPL child the
+  path changes -- and `FormCloseQuery` (`src/umainform.pas:766`) must count a REPL child the
   way it already counts a run.
 
   **AND `CloseInput` DID NOT CLOSE ANYTHING.** Found on 2026-09-16 while reading for this
@@ -1852,7 +1852,7 @@ what the LAST run said, it is cleared when the next run starts, and a line that 
 been edited loses its mark rather than keeping a claim about text that has changed.
 
 Note that the existing clear is not a model to copy: `StartHost` empties the Problems pane
-only when the `Clear output on run` preference is on (`src/umainform.pas:1406-1410`), and a
+only when the `Clear output on run` preference is on (`src/umainform.pas:1415-1419`), and a
 mark in the TEXT that outlived the run that produced it would be a lie whatever that
 preference says. This one clears unconditionally.
 
@@ -2590,8 +2590,34 @@ and were paid in full at every step; and a key of another account broke a conver
 
 What was checked: the two translators and whole conversations, against a service of the tests;
 and, on the true services with a key that does not exist, the errors of both and that Google
-knows every field that is sent to it. **What was not: an answer of a real model of either**,
-which needs a key and costs money. `tools/proof` takes the name of the service for that.
+knows every field that is sent to it.
+
+**Then with real models, the same day.** Each program was read and run; the pictures of the
+windows and of the game came from `phosphor look`.
+
+| Request | `gpt-6.2-sol` | `gemini-4-hydrogen` |
+|---|---|---|
+| 01 a table of multiplication | good, US$ 0.10, 20 s | no end in 900 s |
+| 06 contacts in a file | good, US$ 0.12, 46 s | stopped by the quota |
+| 11 a window for the BMI | good, US$ 0.05, 24 s | stopped by the quota |
+| 14 a drawing of a house | good, US$ 0.08, 47 s | good, 381 s |
+| 16 the snake | good, US$ 0.09, 40 s | stopped by the quota |
+
+So OpenAI is proven on five requests and **Google on one**. The 900 seconds were the effort
+`high`, and Google is asked for `medium` since then. The quota is of a key without
+billing: twenty requests a day for that model, which is two or three programs. The editor
+now says that the day is spent, where it used to say to try again in a minute. What is
+left is the other four on Google, with billing or on other days.
+
+**The look of the program, 2026-12-30.** An icon of its own; light, dark, or as the system,
+for every window; and a changed line stops being yellow in the gutter once it is saved. The
+same day GitHub warned of a key of Google in `tests/aitests.inc`. It was invented for a
+test, and none of the five real ones is in the history of either repository; but it was
+written whole, in the shape of a true one. **An invented key is written in two pieces.**
+
+A judge sent it back three times. What he found that the tests did not see: on Linux light
+after dark could not be read, on Windows the menus stayed dark, and a hint stayed under what
+was typed. `--selftest` now compares the colours of the system before and after.
 
 ---
 

@@ -19,6 +19,7 @@ object FrmMain: TFrmMain
     AutoSize = True
     ButtonHeight = 26
     Caption = 'ToolBar1'
+    EdgeBorders = []
     Images = ImagesToolbar
     ImagesWidth = 16
     List = True

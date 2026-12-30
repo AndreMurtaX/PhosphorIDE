@@ -152,7 +152,7 @@ implementation
 
 uses
   Forms, Clipbrd, fpjson, LazFileUtils, LazUTF8, uphosphorhost, uaiclient, uaikeys, uaidiff,
-  uairun, uaiforms, utextfile;
+  uairun, uaiforms, utextfile, udark;
 
 resourcestring
   STitle = 'Assistant: %s';
@@ -456,16 +456,9 @@ begin
 end;
 
 procedure TAssistantPanel.SettingsChanged;
-const
-  Backs: array[Boolean] of TColor = (clWindow, $1E1E1E);
-  Inks: array[Boolean] of TColor = (clWindowText, $E8E8E8);
 begin
-  FView.Dark := FWindow.Settings.DarkTheme;
+  FView.Dark := DarkNow;
   FView.Mono := FWindow.Settings.FontName;
-  FBox.Color := Backs[FWindow.Settings.DarkTheme];
-  FBox.Font.Color := Inks[FWindow.Settings.DarkTheme];
-  FList.Color := FBox.Color;
-  FList.Font.Color := FBox.Font.Color;
   FHostAsked := '';
   ShowAll;
 end;
@@ -1305,7 +1298,7 @@ begin
   F := TFrmAiDiff.Create(GetParentForm(Self));
   try
     F.Fill(C, FWindow.Highlighter, FWindow.Settings.FontName, FWindow.Settings.FontSize,
-      FWindow.Settings.DarkTheme, not FNow.Running);
+      not FNow.Running);
     Answer := F.ShowModal;
   finally
     F.Free;
@@ -1657,7 +1650,7 @@ begin
   D := TFrmAiDiff.Create(nil);
   try
     D.Fill(C, FWindow.Highlighter, FWindow.Settings.FontName, FWindow.Settings.FontSize,
-      False, True);
+      True);
     Result := Format('model %s, box "%s", settings %d components, differences %d lines',
       [FSettings.Caption, FBox.TextHint, F.ComponentCount, D.LineCount]);
   finally

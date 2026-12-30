@@ -36,7 +36,9 @@ What the service does with it is in its own terms. Two things are worth knowing:
 
 - **Google without billing.** On its free tier Google uses what you send to improve its
   products, and people may read it. With billing on, it says that it does not. The settings
-  say so beside the key. The cost that the panel shows is then what it would have been.
+  say so beside the key. Not every model answers without billing, and each has a limit for
+  a day, which may be spent in two or three programs. The cost that the panel shows is then
+  what it would have been.
 - **OpenAI** is asked to keep no conversation (`store` is false). The editor sends the whole
   of it again at each step, as it does to every service.
 

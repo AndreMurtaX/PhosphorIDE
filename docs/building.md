@@ -379,6 +379,21 @@ drawn by `tools/gen-icons.py`). None may be hand-edited; `--check` on any is a r
 writes `tools/icons-preview.png`, a magnified sheet of all nine at both sizes on a light
 band and a dark one, because PNG bytes in a diff are not something a person can review.
 
+It also writes the icon of the program, `src/phosphoride.ico`, and `tools/app-icon.png` to
+look at. **Only the 256 px of the `.ico` is a PNG.** On 2026-12-30 the 128 was one too: the LCL
+reads any other size as a bitmap, so the program stopped before its window, at a dialog
+about an "unknown compression". `--selftest` now fails when the program has no icon, and
+no dialog of the LCL can open during it.
+
+### A second editor, with settings of its own
+
+`PHOSPHORIDE_CONFIG` names the settings file to use. It is for a test beside an editor in
+use, which otherwise would write over the settings of that one when it closes:
+
+```powershell
+$env:PHOSPHORIDE_CONFIG = "$env:TEMP\phosphoride-test.ini"; bin\phosphoride.exe
+```
+
 ---
 
 ### The assistant, without a key and without a cost
@@ -464,8 +479,8 @@ unit's initialization section can start a thread.
 
 **`CompareFilenames`, never `=` or `SameText`, for paths.** The LazUtils function already
 knows that Windows is case-insensitive and Linux is not. Two behaviours depend on getting
-this right: "is this file already open in a tab" (`src/umainform.pas:1125`) and the
-recent-files list (`src/core/uphosphorsettings.pas:335`). Compare with `=` and Windows
+this right: "is this file already open in a tab" (`src/umainform.pas:1134`) and the
+recent-files list (`src/core/uphosphorsettings.pas:343`). Compare with `=` and Windows
 opens one file into two tabs; compare with `SameText` and Linux merges two genuinely
 different files.
 

@@ -80,6 +80,8 @@ uses
     it steps on the scheduler's tick and it follows the wall clock, so it can
     run backwards. Roadmap item 19 is what found that out. }
   uphosphorclock,
+  { Light and dark: which one, and whether the words can be read. }
+  Graphics, ulookcolors, uphosphorsettings,
   { The assistant, against a service that this program opens itself. }
   fpjson, uaiservices, uaikeys, uaiclient, uaiprotocol, uaidraft, uaiguide,
   uailookup, uairun, uaiassistant, uaitalk, uaidiff, uaiattach, aiservice;
@@ -4322,8 +4324,100 @@ begin
   end;
 end;
 
+procedure TestLook;
+var
+  L: TLookColors;
+  S: TPhosphorSettings;
+  T: TStringList;
+  F: String;
+  K: TLook;
+  Syn: TSynPhosphorSyn;
+  I: Integer;
+
+  procedure Reads(const AWhat: String; AInk, ABack: TColor; ALeast: Double);
+  begin
+    Check(Format('%s can be read (%.1f)', [AWhat, ContrastOf(AInk, ABack)]), ContrastOf(AInk, ABack) >= ALeast);
+  end;
+
+begin
+  Group('ulookcolors: light, dark, and what the desktop prefers');
+  for K := Low(TLook) to High(TLook) do
+    Check('its own name brings back ' + LOOK_NAMES[K], LookFrom(LOOK_NAMES[K]) = K);
+  Check('a name that nobody knows is the system', LookFrom('blue') = lkSystem);
+  Check('and so is none', LookFrom('') = lkSystem);
+  Check('the system follows a dark desktop', LookIsDark(lkSystem, True));
+  Check('and a light one', not LookIsDark(lkSystem, False));
+  Check('light is light on a dark desktop', not LookIsDark(lkLight, True));
+  Check('dark is dark on a light one', LookIsDark(lkDark, False));
+  CheckEqInt('white on black is 21 to 1', 21, Round(ContrastOf(clWhite, clBlack)));
+
+  { 4.5 is what the accessibility guide of the web asks of a text. }
+  L := LookColors(True);
+  Reads('a word on the window', L.FaceInk, L.Face, 4.5);
+  Reads('a quiet word on it', L.Quiet, L.Face, 4.5);
+  Reads('the program', L.Ink, L.Paper, 4.5);
+  Reads('the program on the line of the caret', L.Ink, L.CaretLine, 4.5);
+  Reads('the program where it is selected', L.Ink, L.Selection, 4.5);
+  Reads('the program where it stopped', L.Ink, L.Stop, 4.5);
+  Reads('the program where it failed', L.Ink, L.Blame, 4.5);
+  Reads('a field', L.Ink, L.Field, 4.5);
+  Reads('a button', L.ButtonInk, L.Button, 4.5);
+  Reads('a button under the mouse', L.ButtonInk, L.ButtonHot, 4.5);
+  Reads('a chosen line', L.ChosenInk, L.Chosen, 4.5);
+  Reads('a menu', L.FaceInk, L.Menu, 4.5);
+  Reads('the number of a line', L.LineNumber, L.Face, 4.5);
+  Reads('all that is selected', L.ChosenInk, L.Selection, 4.5);
+  Syn := TSynPhosphorSyn.Create(nil);
+  try
+    Syn.ApplyTheme(True);
+    for I := 0 to Syn.AttrCount - 1 do
+      if Syn.Attribute[I].Foreground <> clNone then
+      begin
+        Reads(Syn.Attribute[I].StoredName + ' in the program', Syn.Attribute[I].Foreground, L.Paper, 4.5);
+        Reads(Syn.Attribute[I].StoredName + ' on the line of the caret', Syn.Attribute[I].Foreground,
+          L.CaretLine, 4.5);
+      end;
+  finally
+    Syn.Free;
+  end;
+
+  F := GetTempFileName(GetTempDir, 'look');
+  T := TStringList.Create;
+  try
+    T.Text := '[editor]' + LineEnding + 'dark=1';
+    T.SaveToFile(F);
+    S := TPhosphorSettings.Create(F);
+    try
+      S.Load;
+      Check('who had the dark text has the dark window', S.Look = lkDark);
+      S.Look := lkLight;
+      S.Save;
+      S.Load;
+      Check('and what is chosen after that is kept', S.Look = lkLight);
+    finally
+      S.Free;
+    end;
+    T.LoadFromFile(F);
+    Check('with nothing left of the old name', Pos('dark=', T.Text) = 0);
+    T.Text := '[editor]' + LineEnding + 'dark=0';
+    T.SaveToFile(F);
+    S := TPhosphorSettings.Create(F);
+    try
+      S.Load;
+      Check('who never chose follows the system', S.Look = lkSystem);
+    finally
+      S.Free;
+    end;
+  finally
+    T.Free;
+    DeleteFile(F);
+  end;
+end;
+
 begin
   WriteLn('PhosphorIDE unit checks');
+
+  TestLook;
 
   TestMessages;
   TestLanguage;

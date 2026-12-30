@@ -536,6 +536,27 @@ Both themes live in `ApplyTheme` in this unit rather than in the form, so a
 second window, a print preview or a future embedded viewer gets the same colours
 without anyone copying a table.
 
+### Light and dark, for the whole window
+
+`Tools > Theme` has three choices: the one of the system, light, and dark. The first is
+what an editor starts with, and it follows the desktop while it is open, within a second.
+
+- `src/core/ulookcolors.pas` decides which it is and holds the colours of the window. It
+  opens nothing. The tests measure that each word of the dark can be read on its own
+  background, at 4.5 to 1, and each colour of the language on the text and on the line of
+  the caret. What is selected is white, whatever it is.
+- `src/udark.pas` puts them on the windows. Light is the widgetset untouched. On Linux dark
+  is a style of GTK, read from a file in memory that is emptied to be light again, and on
+  macOS an appearance of the system. **On Windows it is drawn
+  here**: the common controls have no dark buttons, tabs, group boxes or status bars, so
+  their paint is answered before they see it.
+
+Three things in that unit cost time and are not to be undone. The LCL counts the messages
+that erase a background, so one that is answered without the LCL seeing it leaves ANOTHER
+window light. Windows 11 paints the chosen line of a dark list white under white words, so
+the lists draw their own rows in the dark. And a unit that asks something of the person
+names `udark` after `Dialogs`, because the box of Windows has no dark: `MessageDlg` is ours.
+
 ---
 
 ## 5. The generated word tables

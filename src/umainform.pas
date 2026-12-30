@@ -335,6 +335,8 @@ type
       program the first time the transport was exercised -- group header printed,
       nothing after it, exit 0, no summary. }
     FDebugTimer: TTimer;
+    FLookTimer: TTimer;
+    MnuLook: TMenuItem;
 
     { The program being debugged. }
     FDebugPath: String;
@@ -499,6 +501,11 @@ type
     FEditMenu, FProblemMenu: TPopupMenu;
 
     procedure BuildAssistant;
+    { Light, dark, or as the desktop: the menu, and the timer that asks the desktop. }
+    procedure BuildLook;
+    procedure LookClick(Sender: TObject);
+    procedure LookTick(Sender: TObject);
+    procedure ApplyLook;
     procedure ShowAssistant(AShow: Boolean);
     { The tab that is shown is another one, or has another name. }
     procedure TabShown;
@@ -645,7 +652,7 @@ implementation
 {$R *.lfm}
 
 uses
-  LCLIntf, LazFileUtils, uaboutform, upreferencesform;
+  LCLIntf, LazFileUtils, uaboutform, upreferencesform, ulookcolors, udark;
 
 type
   { A breakpoint's mark in the gutter, and OURS.
@@ -725,7 +732,7 @@ begin
     cosmetic. The form exists from the constructor (syncompletion.pas:1397). }
   FCompletion.TheForm.NbLinesInWindow := 12;
 
-  FSigHint := THintWindow.Create(Self);
+  FSigHint := TLookHint.Create(Self);
   FSigHint.AutoHide := False;
 
   { NOT STARTED HERE. A child the user did not ask for is a child holding a
@@ -773,7 +780,7 @@ begin
   FSettings.Load;
 
   FHighlighter := TSynPhosphorSyn.Create(Self);
-  FHighlighter.ApplyTheme(FSettings.DarkTheme);
+  BuildLook;
 
   FRunner := TPhosphorRunner.Create(Self);
   FRunner.OnOutput := @RunnerOutput;
@@ -829,6 +836,7 @@ begin
   RefreshRecentMenu;
   RefreshDebugActions;
   BuildAssistant;
+  ApplyLook;
 
   { A file named on the command line opens; otherwise there is one empty tab, so
     the window is never a blank grey rectangle with no visible way in. }
@@ -1034,6 +1042,7 @@ begin
     breakpoint one: there is no edit to wait for and nothing to defer. }
   Result.OnFoldsChanged := @DocFoldsChanged;
   ApplyEditorSettings(Result);
+  Dress(Page);
 
   PagesEditors.ActivePage := Page;
   RefreshTabCaption(Result);
@@ -2403,8 +2412,9 @@ begin
   Badge := CompletionKindName(FCompletionItems[AIndex].Kind);
   W := ACanvas.TextWidth(Badge);
   if not ASelected then
-    ACanvas.Font.Color := clGray;
-  ACanvas.TextOut(FCompletion.TheForm.ClientWidth - W - 8, AY, Badge);
+    ACanvas.Font.Color := LookColors(DarkNow).Quiet;
+  { The bar of the list is over its right side, and hid the end of the word. }
+  ACanvas.TextOut(FCompletion.TheForm.ClientWidth - GetSystemMetrics(SM_CXVSCROLL) - W - 6, AY, Badge);
 end;
 
 { ------------------------------------------------------- find in files ----- }
@@ -4652,16 +4662,7 @@ begin
   Ed.Gutter.LineNumberPart(0).Visible := FSettings.ShowLineNumbers;
   Ed.RightEdge := FSettings.RightMargin;
 
-  if FSettings.DarkTheme then
-  begin
-    Ed.Color := clBlack;
-    Ed.Font.Color := clWhite;
-  end
-  else
-  begin
-    Ed.Color := clWhite;
-    Ed.Font.Color := clBlack;
-  end;
+  DressEditor(Ed);
 
   { The caret's line. SynEdit draws it whenever LineHighlightColor has a colour,
     and stops when it is clNone -- so the setting is turned OFF by clearing it,
@@ -4669,12 +4670,7 @@ begin
     is behind text on every line the caret visits, and a strong one fights the
     breakpoint markup that OnSpecialLineMarkup paints over the same rows. }
   if FSettings.HighlightCurrentLine then
-  begin
-    if FSettings.DarkTheme then
-      Ed.LineHighlightColor.Background := $2A2A2A
-    else
-      Ed.LineHighlightColor.Background := $F4F4F4;
-  end
+    Ed.LineHighlightColor.Background := LookColors(DarkNow).CaretLine
   else
     Ed.LineHighlightColor.Background := clNone;
 end;
@@ -4716,6 +4712,62 @@ begin
     Result := Doc.Edit.Gutter.Parts.Count;
 end;
 
+procedure TFrmMain.BuildLook;
+const
+  NAMES: array[TLook] of String = ('Follow the &System', '&Light', '&Dark');
+var
+  L: TLook;
+  M: TMenuItem;
+begin
+  MnuLook := TMenuItem.Create(Self);
+  MnuLook.Caption := '&Theme';
+  for L in TLook do
+  begin
+    M := TMenuItem.Create(Self);
+    M.Caption := NAMES[L];
+    M.RadioItem := True;
+    M.Tag := Ord(L);
+    M.OnClick := @LookClick;
+    MnuLook.Add(M);
+  end;
+  MnuTools.Insert(0, MnuLook);
+  { A second is soon enough for a person, and one question to the desktop costs nothing. }
+  FLookTimer := TTimer.Create(Self);
+  FLookTimer.Interval := 1000;
+  FLookTimer.OnTimer := @LookTick;
+end;
+
+procedure TFrmMain.LookClick(Sender: TObject);
+begin
+  FSettings.Look := TLook(TMenuItem(Sender).Tag);
+  FSettings.Save;
+  ApplyLook;
+end;
+
+procedure TFrmMain.LookTick(Sender: TObject);
+begin
+  if (FSettings.Look = lkSystem) and (DesktopIsDark <> DarkNow) then
+    ApplyLook;
+end;
+
+procedure TFrmMain.ApplyLook;
+var
+  L: TLookColors;
+begin
+  SetDark(LookIsDark(FSettings.Look, DesktopIsDark));
+  MnuLook.Items[Ord(FSettings.Look)].Checked := True;
+  L := LookColors(DarkNow);
+  FHighlighter.ApplyTheme(DarkNow);
+  ApplyAllEditorSettings;
+  FCompletion.TheForm.BackgroundColor := L.Paper;
+  FCompletion.TheForm.Color := L.Paper;
+  FCompletion.TheForm.TextColor := L.Ink;
+  FCompletion.TheForm.DrawBorderColor := L.Line;
+  FCompletion.TheForm.TextSelectedColor := L.ChosenInk;
+  FCompletion.SelectedColor := L.Chosen;
+  FAssistant.SettingsChanged;
+end;
+
 procedure TFrmMain.SettingsChanged;
 begin
   { A PROMPT THAT ANSWERS FROM A BINARY THE SETTINGS NO LONGER NAME is a prompt
@@ -4726,10 +4778,8 @@ begin
      (FSettings.HostPath <> '') then
     EndRepl('the host changed', True);
 
-  FHighlighter.ApplyTheme(FSettings.DarkTheme);
-  ApplyAllEditorSettings;
+  ApplyLook;
   ResolveHost;
-  FAssistant.SettingsChanged;
   RefreshStatus;
 end;
 
@@ -4898,7 +4948,7 @@ begin
      (CompareFilenames(Doc.FullDisplayName, FStopPath) = 0) then
   begin
     ASpecial := True;
-    AMarkup.Background := clNavy;
+    AMarkup.Background := LookColors(DarkNow).Stop;
     AMarkup.Foreground := clWhite;
     Exit;
   end;
@@ -4916,7 +4966,7 @@ begin
   if (Doc.BlameLine = ALine) and (ALine > 0) then
   begin
     ASpecial := True;
-    AMarkup.Background := TColor($C8C8FF);   { a pale red wash, BGR }
+    AMarkup.Background := LookColors(DarkNow).Blame;
     { Not said, it is the white of a selection, on a pale band (2026-12-30). }
     AMarkup.Foreground := clNone;
     Exit;

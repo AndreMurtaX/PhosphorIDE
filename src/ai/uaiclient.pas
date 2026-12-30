@@ -145,6 +145,8 @@ uses
 resourcestring
   SNetwork = 'Could not reach %s: %s. Nothing was lost: check the internet connection and send it again.';
   SKey = '%s did not accept the key. Nothing was lost: set another one in the settings of the assistant, and send it again.';
+  SFreeKey = '%s does not give this model to a key without billing. Turn billing on at %s, or choose another model.';
+  SFreeDay = 'What %s gives of this model without billing is spent for today. Choose another model, turn billing on at %s, or continue tomorrow.';
   SNewKey = 'One that was just made may take a minute to work.';
   SRefused = 'The AI did not accept this request. Write it in another way.';
   SCredit = 'The account of %s has no credit left, or its payment has a problem. Add credit at %s, and send it again.';
@@ -336,6 +338,7 @@ function FailureOf(Status: Integer; const Body: string; out Words: string; Kind:
 var
   O, E: TJSONObject;
   What, Said, Code, Name: string;
+  NoFree, NoDay: Boolean;
 
   function OneOf(const All: string): Boolean;
   begin
@@ -358,6 +361,11 @@ begin
   finally
     O.Free;
   end;
+  { As it said on 2026-12-30: "Quota exceeded for metric: ...free_tier_input_token_count, limit: 0, model: x".
+    With a limit that is not 0 there is something to wait for. }
+  NoFree := (Kind = skGoogle) and (Status = 429) and (Pos('free_tier', Said) > 0) and (Pos('limit: 0,', Said) > 0);
+  { And of the same day: "quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier", with hours to wait. }
+  NoDay := (Kind = skGoogle) and (Status = 429) and (Pos('PerDay', Body) > 0) and (Pos('FreeTier', Body) > 0);
   if OneOf(' invalid_encrypted_content MISSING_THOUGHT_SIGNATURE ') or
     ((Kind = skGoogle) and (Status = 400) and ((Pos('thought_signature', LowerCase(Said)) > 0) or
     (Pos('thought signature', LowerCase(Said)) > 0))) then
@@ -375,7 +383,7 @@ begin
     'api_key_spend_limit_exceeded organization_usage_limit_exceeded ') then
     Result := faSpending
   { OpenAI says these with a 429, as if it were enough to wait. }
-  else if (Status = 402) or OneOf(' billing_error credit_balance_exhausted billing_not_active insufficient_quota ') or
+  else if NoFree or NoDay or (Status = 402) or OneOf(' billing_error credit_balance_exhausted billing_not_active insufficient_quota ') or
     { Anthropic says this one with a 400, as a wrong request. }
     (Pos('credit balance is too low', Said) > 0) then
     Result := faCredit
@@ -400,7 +408,13 @@ begin
           Words := Words + ' ' + SNewKey;
       end;
     faRefused: Words := SRefused;
-    faCredit: Words := Format(SCredit, [Name, SERVICES[Kind].Billing]);
+    faCredit:
+      if NoFree then
+        Words := Format(SFreeKey, [Name, SERVICES[Kind].Billing])
+      else if NoDay then
+        Words := Format(SFreeDay, [Name, SERVICES[Kind].Billing])
+      else
+        Words := Format(SCredit, [Name, SERVICES[Kind].Billing]);
     faSpending: Words := Format(SSpending, [Name, SiteOf(Kind)]);
     faDenied: Words := Format(SDenied, [Name, Said]);
     faModel: Words := SModel;
@@ -412,7 +426,7 @@ begin
   end;
   { The reason may be one that waiting does not solve, such as a model that does not fit in the memory. }
   if ((Kind <> skAnthropic) and (Result in [faBusy, faModel, faRefused])) or
-    { Of a day, in the free tier of Google, and then a minute is not enough. }
+    { The limit may be of a longer time, and then a minute is not enough. }
     ((Kind in [skOpenAI, skGoogle]) and (Result = faTooMany)) then
   begin
     if Said <> '' then

@@ -47,7 +47,7 @@ Nothing is done on a claim. An increment is complete when all five hold:
    pass `-vewn` in `CustomOptions`; a note is a defect until proven cosmetic, and it is
    never suppressed.
 2. **Two binaries, and they answer different questions.**
-   `bin/phosphoridetest` is **all green** -- 1599 checks on Windows and 1586 on Linux and macOS on 2026-12-30, exit 0: the
+   `bin/phosphoridetest` is **all green** -- 1657 checks on Windows and 1644 on Linux and macOS on 2026-12-30, exit 0: the
    thirteen are about servers and drives, which only Windows has. The count is
    printed; if it went down, something was deleted. It is HERMETIC: it spawns
    nothing, needs no other repository, and runs the same on a machine that has
@@ -64,7 +64,7 @@ Nothing is done on a claim. An increment is complete when all five hold:
    tests `uphosphormsg.pas` against strings THIS repository wrote down; this one
    is the only thing that notices when the host rewords a message, renumbers an
    exit code or moves a diagnostic to stdout, each of which silently breaks
-   jump-to-error while all 1599 of those checks stay green. It **exits 77 and says
+   jump-to-error while all 1657 of those checks stay green. It **exits 77 and says
    so** when no host is found, because a check that quietly does not run reads as
    a pass; `--require-host` removes the skip, and CI passes it because the binary
    is built two steps earlier there.
@@ -186,7 +186,7 @@ session (`DISPLAY=:0` with the mutter Xwayland cookie in `XAUTHORITY`) rather th
 xvfb. The `xvfb-run` form above is still the one CI uses and is still the one nobody
 has watched; a session and a virtual framebuffer are not quite the same thing.
 
-`src/phosphoride.lpr:109-110` says `scripts/build.ps1` runs the selftest after
+`src/phosphoride.lpr:163-164` says `scripts/build.ps1` runs the selftest after
 `lazbuild`, and it does. Both scripts exist and both have been run: `build.ps1` on
 Windows and `build.sh` on Ubuntu, each green end to end. ~~What remains unmeasured is
 narrower again: the **`xvfb-run` branch** of `build.sh`, and nothing else.~~ **Nothing in
@@ -271,6 +271,14 @@ the bar.
   both, so nothing is drawn in near-black or near-white alone and outlines are mid grey.
   A dark outline on a dark toolbar is an icon nobody can see, and that is not a build
   failure either.
+- **EVERY WINDOW IS LIGHT AND DARK, and `src/udark.pas` is the one place that knows how.** A
+  colour written in a form is wrong in one of the two: take it from `LookColors`. A unit that
+  asks something names `udark` after `Dialogs`, or its box is light in the dark. Look at both
+  before a window is done. `docs/architecture.md` has what Windows made necessary.
+- **`src/phosphoride.ico` is GENERATED** by `tools/gen-icons.py` too, and only its 256 px is
+  a PNG: the LCL stops at a dialog on any other.
+- **AN INVENTED KEY IS WRITTEN IN TWO PIECES**, `'AI' + 'zaTest'`. Whole, on 2026-12-30, it was
+  a public alert of a leaked secret in this repository.
 - **`src/ai/uaiguide.pas` is GENERATED. Never hand-edit it.** It is what the assistant is
   told of the language, taken from Phosphor's own pages by `python tools/gen-guide.py
   ../Phosphor`, and both build scripts run its `--check`.
@@ -491,7 +499,7 @@ the bar.
   already knows that Windows is case-insensitive and Linux is not, which is one fewer
   platform rule spelled out by hand. Three sites depend on it:
   `uphosphorhost.pas:223` (de-duplicating host candidates),
-  `uphosphorsettings.pas:335` (the recent list) and `umainform.pas:1125` (is this file
+  `uphosphorsettings.pas:343` (the recent list) and `umainform.pas:1134` (is this file
   already open -- get it wrong and two tabs of one file quietly diverge).
 - **A discovered host path is never written back to the settings.** Empty `HostPath`
   means "search on every start". Writing a lucky guess back freezes a decision the user
@@ -529,7 +537,7 @@ marked 2026-09-16 were paid for driving it.
   window creates its first tab from `FormCreate`, before it is on screen, so the file
   named on the command line was reported as unopenable with the focus error as its
   reason. Focus is asked for once there is somewhere to put it: `FormShow` does it.
-  (`umainform.pas:465-477`.)
+  (`umainform.pas:467-479`.)
 - **A test program that links the LCL but must run headless names the widgetset unit
   directly.** `InterfaceBase` plus `Win32Int`/`Gtk2Int`, never `Interfaces`, whose
   initialisation opens the display before `main`. The technique is Phosphor's and the

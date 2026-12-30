@@ -17,11 +17,13 @@ uses
               // RTL has no threading and those reads deadlock the UI.
   {$ENDIF}
   Interfaces, Forms, Classes, SysUtils,
-  SynEditHighlighterFoldBase, SynEdit, SynEditKeyCmds, LCLType, uphosphorfold,
+  SynEditHighlighterFoldBase, SynEdit, SynEditKeyCmds, SynEditTypes, Graphics, LCLType, uphosphorfold,
   umainform, utextfile, ueditordoc, uaboutform, upreferencesform,
   uphosphorlang, uphosphormsg, uphosphorhost, uphosphorsettings,
   uphosphorrun, usynphosphor, udebugproto, udebugsession, uphosphorcomplete,
-  uphosphoricons, uphosphorclock;
+  uphosphoricons, uphosphorclock, ulookcolors, udark;
+
+{$R *.res}
 
 {$IFDEF WINDOWS}
 { A Windows GUI subsystem binary has no console, so WriteLn hits an invalid handle
@@ -88,6 +90,12 @@ begin
     D.SaveToFile(Was);
     if D.ChangedOnDisk then
       raise Exception.Create('a file just saved is not changed on the disk');
+    D.Edit.TextBetweenPoints[Point(1, 1), Point(1, 1)] := 'x';
+    if D.Edit.GetLineState(0) <> slsUnsaved then
+      raise Exception.Create('a changed line is not marked in the gutter');
+    D.SaveToFile(Was);
+    if D.Edit.GetLineState(0) <> slsSaved then
+      raise Exception.Create('a changed line is still marked after it was saved');
     if (D.Edit.Keystrokes.FindCommand(ecInsertLine) >= 0) or
       (D.Edit.Keystrokes.FindCommand(ecDeleteLine) >= 0) then
       raise Exception.Create('the text takes a key of the menu');
@@ -102,7 +110,52 @@ begin
     Ed.Free;
     SysUtils.DeleteFile(Was);
   end;
-  Result := '400 replaced and undone, the breakpoint followed';
+  Result := '400 replaced and undone, the breakpoint followed, the gutter knows what is saved';
+end;
+
+{ Dark and back, over every window that was made: nothing may keep a colour of the dark. }
+function Looks: String;
+var
+  Was: TColor;
+  WasDark: Boolean;
+  Light: String;
+
+  { What the system gives now, which on Linux and macOS is where the look comes from. }
+  function OfNow: String;
+  begin
+    Result := IntToHex(ColorToRGB(clWindow), 6) + ' ' + IntToHex(ColorToRGB(clWindowText), 6) + ' ' +
+      IntToHex(ColorToRGB(clBtnFace), 6) + ' ' + IntToHex(ColorToRGB(clBtnText), 6);
+  end;
+
+begin
+  WasDark := DarkNow;
+  SetDark(False);
+  Light := OfNow;
+  Was := FrmPreferences.EditFontName.Color;
+  SetDark(True);
+  Dress(FrmMain);
+  Dress(FrmPreferences);
+  {$IFDEF WINDOWS}
+  if FrmPreferences.EditFontName.Color <> LookColors(True).Field then
+    raise Exception.Create('a field did not become dark');
+  if DrawnHere = 0 then
+    raise Exception.Create('no control is drawn dark');
+  {$ENDIF}
+  {$IFNDEF WINDOWS}
+  if OfNow = Light then
+    raise Exception.Create('the system did not become dark: ' + Light);
+  {$ENDIF}
+  if Application.Icon.Empty then
+    raise Exception.Create('the program has no icon');
+  Result := IntToStr(DrawnHere) + ' controls drawn here, icon of ' +
+    IntToStr(Application.Icon.Count) + ' sizes';
+  SetDark(False);
+  Dress(FrmPreferences);
+  if FrmPreferences.EditFontName.Color <> Was then
+    raise Exception.Create('a field did not get its light colour back');
+  if OfNow <> Light then
+    raise Exception.Create('the light did not come back: ' + OfNow + ', it was ' + Light);
+  SetDark(WasDark);
 end;
 
 { Construct every form once and report whether it worked.
@@ -248,6 +301,8 @@ begin
 
       Application.CreateForm(TFrmPreferences, FrmPreferences);
       Report.Add(Format('preferences form: ok, %d components', [FrmPreferences.ComponentCount]));
+
+      Report.Add('look: ' + Looks);
 
       Report.Add(Format('language tables: %d keywords, %d core, %d package, %d gui',
         [PhosphorKeywordCount, PhosphorBuiltinCoreCount,
@@ -739,6 +794,11 @@ begin
     kind of thing that is discovered by losing a settings file. }
   Application.Scaled := True;
   RequireDerivedFormResource := True;
+  { Before Initialize, which reads the icon of the program: on 2026-12-30 one that the LCL
+    could not read opened a dialog there, on the screen of the person, and the selftest
+    waited for them with no report. }
+  if (ParamStr(1) = '--selftest') or (ParamStr(1) = '--measure-typing') then
+    Application.Flags := Application.Flags + [AppNoExceptionMessages];
   Application.Initialize;
 
   if (ParamCount >= 1) and

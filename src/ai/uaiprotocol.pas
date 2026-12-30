@@ -530,7 +530,11 @@ begin
     'systemInstruction', TJSONObject.Create(['parts', TJSONArray.Create([
       TJSONObject.Create(['text', SystemOf(ABody)])])]),
     'contents', Contents,
-    'generationConfig', TJSONObject.Create(['maxOutputTokens', NumberIn(ABody, 'max_tokens')])]);
+    { MEDIUM, AS FOR CLAUDE. Alone Gemini 4 Hydrogen takes high: on 2026-12-30 the same request
+      took 124 s with it and 41 s with medium, and a table of multiplication did not end in
+      900 s. Nothing comes while it thinks, not even with includeThoughts: that was tried. }
+    'generationConfig', TJSONObject.Create(['maxOutputTokens', NumberIn(ABody, 'max_tokens'),
+      'thinkingConfig', TJSONObject.Create(['thinkingLevel', 'medium'])])]);
   A := ListIn(ABody, 'messages');
   if A <> nil then
     for I := 0 to A.Count - 1 do

@@ -256,7 +256,7 @@ one green. How that went is the part worth keeping:
   strings the program does not say. They were REMOVED, not weakened until they
   passed, and each leaves a `# WAS:` line saying what it meant to claim.
 - One case cannot be checked here at all. The signature hint is a `THintWindow`
-  (`src/umainform.pas:451`) and gail does not describe it: measured by typing
+  (`src/umainform.pas:453`) and gail does not describe it: measured by typing
   `s = mid$(` and dumping every showing control -- no tool tip, no label, nothing
   carrying `mid$`. It declares `unassertable` with that reason, which prints on
   every run, and the Windows twin checks the feature where WM_GETTEXT can reach it.

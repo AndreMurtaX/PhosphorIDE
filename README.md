@@ -181,12 +181,12 @@ a mark that moves somewhere the user did not choose is worse than one that disap
 What they do *not* do is stop anything -- see below.
 
 Also here: preferences (host path, sandbox, font, tab width, line numbers,
-current-line highlight, right margin, dark theme, save-before-run,
+current-line highlight, right margin, light or dark theme or the one of the system, save-before-run,
 clear-output-on-run), a recent
 files list, window geometry restored on start, and Help entries that open the Phosphor
 language and function references on GitHub rather than shipping a copy of a reference
 for a language that is still moving. Settings live in an INI file under
-`%APPDATA%\phosphoride\` or `~/.config/phosphoride/` -- named after the *executable*,
+`%LOCALAPPDATA%\phosphoride\` or `~/.config/phosphoride/` -- named after the *executable*,
 not the application title, because `GetAppConfigDir` asks `ApplicationName`, so
 renaming the binary moves the settings.
 
