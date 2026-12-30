@@ -2559,13 +2559,23 @@ stages, in order, because each needs the one before.
 | --- | --- | --- | --- |
 | 1 | The language of today: `sub`, `type`, `for each`, `include`, headers of many lines, in colour, folds, outline, completion, F12, errors and breakpoints | the contract runs them on the real host | done, two rounds of a judge |
 | 2 | The assistant: a conversation beside the program, a draft in memory, a copy that runs confined, accept through the editor | `docs/assistant.md` is true, and a lane drives it against a service that is not one | done, three rounds of a judge |
-| 3 | The assistant sees a program that opens a window. **Phosphor has to change for it:** a command that opens the program, takes its pictures and closes it | a drawing is corrected from its picture | built: `phosphor look`, and `look_at_program` for the AI. That it corrects from a picture is for stage 4 to show |
-| 4 | The proof: twenty requests in Portuguese against a real model | eighteen good, on the first try or corrected by itself | not begun; it costs money, so the owner says when |
+| 3 | The assistant sees a program that opens a window. **Phosphor has to change for it:** a command that opens the program, takes its pictures and closes it | a drawing is corrected from its picture | done, three rounds of a judge: `phosphor look`, and `look_at_program` for the AI. Stage 4 shows it correcting from what it saw |
+| 4 | The proof: twenty requests in Portuguese against a real model | eighteen good, on the first try or corrected by itself | done: twenty good of twenty |
 
 Stage 2 confines a program only with a host that knows `--no-network` and `--no-clipboard`.
 The second is of 2026-12-30: without it a program of the assistant could erase what the
 person had copied, on Windows, and read it, on macOS. With an older host the assistant
 checks and does not run. Stage 3 asks for one that knows `look`.
+
+**The proof, 2026-12-30.** Opus 5.6, each request once and with nobody helping. The first run
+ended nineteen with no error, for US$ 2.30, and the one that did not was the fault of this
+repository: a check and three runs in one answer were counted as four attempts, before the AI
+had seen the error. The error was `case "S", "SIM"`, which Phosphor does not have and no page
+said so. With both corrected, all twenty ended with no error for US$ 2.28, and a judge who had
+seen nothing of it used every program, played the games to the end, and found twenty good.
+What he noted became instructions to the AI: to round what it shows, and to take and show the
+decimal comma. `tools/proof` has the requests and the program that makes them; it costs money,
+so nothing runs it by itself.
 
 After stage 4: OpenAI and Google with a key of their own. Today their models come by
 OpenRouter. Each of the two speaks its own protocol, so each needs a client of its own.

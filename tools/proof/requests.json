@@ -1,0 +1,243 @@
+[
+ {
+  "id": "01-tabuada",
+  "ask": "Faça um programa que pergunta um número e mostra a tabuada dele de 1 a 10.",
+  "runs": [
+   [
+    "7\n",
+    [
+     "7",
+     "70",
+     "63",
+     "56"
+    ]
+   ]
+  ],
+  "start": "",
+  "good": ""
+ },
+ {
+  "id": "02-media",
+  "ask": "Quero digitar as notas de um aluno, uma por linha, e terminar com uma linha vazia. No fim mostre a média com duas casas e se ele passou (média 6 ou mais).",
+  "runs": [
+   [
+    "7\n8\n5\n\n",
+    [
+     "6[.,]67",
+     "(?i)(pass|aprov)"
+    ]
+   ],
+   [
+    "2\n3\n\n",
+    [
+     "2[.,]50",
+     "(?i)(não|reprov)"
+    ]
+   ]
+  ],
+  "start": "",
+  "good": ""
+ },
+ {
+  "id": "03-primos",
+  "ask": "Mostre todos os números primos até 100, dez por linha.",
+  "runs": [
+   [
+    "",
+    [
+     "\\b2\\b\\D+3\\b\\D+5\\b\\D+7\\b\\D+11\\b",
+     "\\b89\\b\\D+\\b97\\b",
+     "!\\b91\\b"
+    ]
+   ]
+  ],
+  "start": "",
+  "good": ""
+ },
+ {
+  "id": "04-forca",
+  "ask": "Crie um jogo da forca no terminal. A palavra sai de uma lista de palavras em português, e tenho 6 erros.",
+  "runs": [
+   [
+    "a\ne\ni\no\nu\nr\ns\nt\nl\nm\nn\nc\nd\np\ng\nb\nv\nf\nh\nj\nq\nx\nz\nk\nw\ny\n",
+    [
+     "_"
+    ]
+   ]
+  ],
+  "start": "",
+  "good": "a playable hangman: hidden word with underscores, wrong letters counted to 6, says win or loss with the word; does not count a repeated letter twice"
+ },
+ {
+  "id": "05-palavras",
+  "ask": "Leia um texto que eu digitar, até uma linha vazia, e mostre as cinco palavras mais usadas com a quantidade de cada uma, sem diferenciar maiúsculas.",
+  "runs": [
+   [
+    "O gato viu o rato. O rato fugiu\ngato gato rato o\n\n",
+    [
+     "(?i)\\bo\\b.*4",
+     "(?i)gato.*3",
+     "(?i)rato.*3"
+    ]
+   ]
+  ],
+  "start": "",
+  "good": ""
+ },
+ {
+  "id": "06-registros",
+  "ask": "Faça uma agenda de contatos com nome, telefone e e-mail usando um tipo (type), com menu para incluir, listar em ordem alfabética e buscar por parte do nome. Guarde num arquivo contatos.csv.",
+  "runs": [],
+  "start": "",
+  "good": "uses type; menu add, list sorted, search by part of the name; writes and reads contatos.csv"
+ },
+ {
+  "id": "07-json",
+  "ask": "Escreva um programa que monta um JSON com três produtos (nome, preço, estoque), grava em produtos.json, lê de volta e mostra o valor total do estoque.",
+  "runs": [
+   [
+    "",
+    [
+     "(?i)total"
+    ]
+   ]
+  ],
+  "start": "",
+  "good": "the total shown is the right sum of price times stock"
+ },
+ {
+  "id": "08-datas",
+  "ask": "Pergunte minha data de nascimento no formato dd/mm/aaaa e diga quantos anos eu tenho hoje e em que dia da semana eu nasci. Avise se a data não existir.",
+  "runs": [
+   [
+    "29/12/1980\n",
+    [
+     "\\b46\\b",
+     "(?i)segunda"
+    ]
+   ],
+   [
+    "31/02/2000\n",
+    [
+     "(?i)(inv|não|existe)"
+    ]
+   ]
+  ],
+  "start": "",
+  "good": ""
+ },
+ {
+  "id": "09-corrigir",
+  "ask": "Este programa deveria mostrar a soma dos números pares de 1 a 10, que é 30, mas mostra outra coisa. Corrija sem reescrever tudo.",
+  "runs": [
+   [
+    "",
+    [
+     "\\b30\\b"
+    ]
+   ]
+  ],
+  "start": "' soma dos pares\nsoma = 0\nfor i = 1 to 10 step 2\n  soma = soma + i\nnext i\nprintln \"Soma: \"; soma\n",
+  "good": "a small change, the comment stays"
+ },
+ {
+  "id": "10-acrescentar",
+  "ask": "Acrescente uma opção para converter de Fahrenheit para Celsius também, com um menu para escolher.",
+  "runs": [
+   [
+    "1\n100\n3\n",
+    []
+   ],
+   [
+    "2\n212\n3\n",
+    []
+   ]
+  ],
+  "start": "' conversor de temperatura\ninput \"Celsius: \", c\nprintln c; \" C = \"; c * 9 / 5 + 32; \" F\"\n",
+  "good": "a menu, both ways right (100 C = 212 F, 212 F = 100 C), what was there is kept"
+ },
+ {
+  "id": "11-janela-imc",
+  "ask": "Faça uma janela que calcula o IMC: campos de peso e altura, um botão Calcular e o resultado com a classificação.",
+  "steps": "wait 0.5; picture",
+  "good": "a tidy window with labels, two fields, a button; with 70 and 1.75 (or 1,75) it says about 22.9 and normal",
+  "start": ""
+ },
+ {
+  "id": "12-janela-tarefas",
+  "ask": "Quero uma lista de tarefas numa janela: digito a tarefa, clico em Adicionar e ela entra na lista; outro botão remove a selecionada.",
+  "steps": "wait 0.5; picture",
+  "good": "a tidy window: field, add, list, remove; both work",
+  "start": ""
+ },
+ {
+  "id": "13-grafico",
+  "ask": "Mostre numa janela um gráfico de barras das vendas de janeiro a junho: 120, 150, 90, 200, 170, 210. Coloque título e os nomes dos meses.",
+  "steps": "wait 1; picture",
+  "good": "six bars in the right proportion, title, months readable, nothing cut or on top of another",
+  "start": ""
+ },
+ {
+  "id": "14-desenho",
+  "ask": "Desenhe numa janela uma casinha com telhado, porta, duas janelas, sol e uma árvore.",
+  "steps": "wait 1; picture",
+  "good": "a recognisable house with roof, door, two windows, sun, tree, well placed",
+  "start": ""
+ },
+ {
+  "id": "15-pong",
+  "ask": "Faça um jogo de pong para um jogador: a raquete embaixo, movida pelas setas, a bola quicando, pontos, e fim de jogo quando a bola passa.",
+  "steps": "wait 0.5; picture; key left 0.6; picture; wait 1; picture",
+  "good": "paddle moves with the arrows, ball bounces, score is shown, the game ends when the ball passes",
+  "start": ""
+ },
+ {
+  "id": "16-cobrinha",
+  "ask": "Quero o jogo da cobrinha, com placar e com a cobra crescendo quando come.",
+  "steps": "wait 0.6; picture; key down 0.2; wait 0.5; picture",
+  "good": "the snake moves, turns with the arrows, eats and grows, the score is shown, dies at itself or at the wall",
+  "start": ""
+ },
+ {
+  "id": "17-relogio",
+  "ask": "Faça um relógio analógico numa janela, com os ponteiros de hora, minuto e segundo andando.",
+  "steps": "wait 0.5; picture; wait 2.2; picture",
+  "good": "a round clock with 12 marks, three hands at the time of the computer, the second hand moves",
+  "start": ""
+ },
+ {
+  "id": "18-plataforma",
+  "ask": "Crie um joguinho de plataforma simples: um personagem que anda e pula, três plataformas e cinco moedas para pegar.",
+  "steps": "wait 0.8; picture; key right 0.5; key space; wait 0.2; picture",
+  "good": "a character stands on the ground, walks, jumps and falls; three platforms, five coins that may be reached; a count",
+  "start": ""
+ },
+ {
+  "id": "19-explicar",
+  "ask": "Explique o que este programa faz e por que ele usa a função. Não mude nada.",
+  "runs": [
+   [
+    "",
+    [
+     "120"
+    ]
+   ]
+  ],
+  "start": "function fat(n)\n  if n <= 1 then\n    return 1\n  end if\n  return n * fat(n - 1)\nend function\nprintln fat(5)\n",
+  "good": "a right explanation in Portuguese, recursion and factorial named, the program not changed"
+ },
+ {
+  "id": "20-senha",
+  "ask": "Gere senhas: pergunte o tamanho e quantas eu quero, e use letras, números e símbolos. Cada senha precisa ter pelo menos um de cada. Não aceite tamanho menor que 4.",
+  "runs": [
+   [
+    "3\n12\n5\n",
+    [
+     "(?m)^.*\\S{12}"
+    ]
+   ]
+  ],
+  "start": "",
+  "good": "each password has a letter, a digit and a symbol and the right length; a length under 4 is refused and asked again"
+ }
+]

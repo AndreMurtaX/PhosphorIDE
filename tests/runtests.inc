@@ -358,6 +358,19 @@ begin
     Check('after the attempts it ends, and says so', Pos('end:afErrors', S) > 0);
     CheckEqInt('  after three', 4, T.Service.Count);
 
+    T.Again([Answer([Write_('x = ('), Use('c', 'check_program', '{}'), Use('d', 'check_program', '{}'),
+      Use('e', 'check_program', '{}'), Use('f', 'check_program', '{}')], 'tool_use'), Answer([Write_('x = 1')], 'tool_use'), Answer([Say('Now.')])]);
+    S := T.Ask('Break it in one answer');
+    Check('an answer is one attempt, for its errors were not seen before', Pos('end:afDone', S) > 0);
+
+    if T.With_.Confines then
+    begin
+      T.Again([Answer([Write_('while a$ <> "x"'#10'println "Which one, of all that there are?"'#10'line input a$'#10'end while')], 'tool_use'),
+        Answer([Use('r', 'run_program', '{"input":"b"}')], 'tool_use'), Answer([Say('Oh.')])]);
+      T.Ask('Ask until it is x');
+      Check('one that asks for ever is told that the input was short', Pos('the input was too short', Told) > 0);
+    end;
+
     T.Again([Answer([Write_('x = (')], 'tool_use'), Answer([Say('Good.')]), Answer([Say('I cannot.')])]);
     S := T.Ask('Say that it is good when it is not');
     Check('the editor looks by itself, and tells the AI', (Pos('main.bas:1:', Told) > 0) and

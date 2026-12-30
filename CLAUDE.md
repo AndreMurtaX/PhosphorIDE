@@ -54,7 +54,7 @@ Nothing is done on a claim. An increment is complete when all five hold:
    never seen Phosphor. Keep it that way.
 
    `bin/phosphorcontract` runs the **real `phosphor` binary** and asserts the
-   shapes this editor parses -- 266 checks on Windows and on Linux and 265 on macOS on
+   shapes this editor parses -- 268 checks on Windows and on Linux and 267 on macOS on
    2026-12-30 with a host that knows `look` and `--no-clipboard`, 213 on Windows with one
    that knows neither: the assistant only checks there, so nothing of a confined run is asked.
    Each system has a question of its own. Whether an echoed path is case-folded only

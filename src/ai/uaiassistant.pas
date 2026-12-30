@@ -71,6 +71,7 @@ type
     FSeenPictures: Integer;            // in this request
     FStopped: Boolean;
     FFiles: Boolean;                   // something went with the request
+    FCounted: Boolean;                 // an attempt, in this answer
     FSeen, FGood: Boolean;             // the draft as it is was looked at; and had no errors
     FNotes: String;                    // for the next request
     FTold: String;                     // the notes that went with this one
@@ -174,7 +175,7 @@ const
     '- When the person only asks a question, answer it and change nothing.'#10 +
     '- Read a file before you change it. Change what was asked and leave the rest as it is, in the style of the person. Prefer edit_file for small changes in a file that exists.'#10 +
     '- Phosphor is not QBasic, FreeBASIC or Visual Basic. Use only what is in the documents below. When you are not sure of a function, of its arguments or of what it answers, call look_up before you write it.'#10 +
-    '- After changing, call check_program. Then run it: run_program, with the input it needs, or look_at_program when it opens a window or is a game. All work on a copy. Correct what is wrong.'#10 +
+    '- After changing, call check_program. Then run it: run_program, with all the input it needs until it ends by itself, or look_at_program when it opens a window or is a game. All work on a copy. Correct what is wrong.'#10 +
     '- Look at each picture as the person will see it: what is cut, covered, out of place, unreadable or missing is an error to correct, and then to look at again. ' +
     'Use the steps to reach what was asked: press the keys of the game, click the buttons. Say that something works only if you saw it.'#10 +
     '- A program you run has no network, sees only the files of the draft and is stopped after some seconds. What it writes is lost.'#10 +
@@ -187,6 +188,8 @@ const
     '- Comments begin with an apostrophe, never with rem. Say why, not what.'#10 +
     '- A number is not a condition: a loop without an end is while 1 = 1.'#10 +
     '- Give each routine its local names. Use type for things that have parts, and arrays that grow for lists.'#10 +
+    '- Round a number that was calculated when you show it, never before you compare it, and test with one that does not come out even: 1.1 * 3 prints 3.3000000000000003.'#10 +
+    '- Where the language of the request writes decimals with a comma, take a comma and a point, and show a comma.'#10 +
     '- Handle an empty answer, a wrong value and a missing file with a message, and not with an error.'#10#10 +
     'At the end, tell the person in one to four plain sentences, in the language of the request, what the program does now and how to use what is new. ' +
     'Plain text, without Markdown. No headings and no list of files: they see the differences beside.'#10;
@@ -994,8 +997,13 @@ begin
   else if How = reTooLong then
     Text := Format('It was stopped after %d seconds without ending. It printed:'#10, [What.Seconds]) + Text
   else if How = reTooMuch then
-    Text := 'It was stopped because it printed too much:'#10 + Text;
-  Inc(FBad);
+    Text := 'It was stopped because it printed too much. If it asks until the answer is right, the input was too short: ' +
+      'after its last line every answer is empty. Give all of them, to the end of the program. It printed:'#10 + Text;
+  { An answer may check and run at once, and the AI corrects nothing before it sees the
+    errors: until 2026-12-30 one with a check and three runs spent every attempt. }
+  if not FCounted then
+    Inc(FBad);
+  FCounted := True;
   Put(aeBad, Format(SBad, [FBad, FWith.Limit]) + #10 + Text);
   Result := 'Errors:'#10 + Text;
 end;
@@ -1200,6 +1208,7 @@ begin
     for Turn := 1 to MostTurns do
     begin
       A := Send;
+      FCounted := False;
       { It was not the pictures: they are put back. }
       if (Whole <> nil) and (FStopped or (A.Failure <> faNone)) then
       begin

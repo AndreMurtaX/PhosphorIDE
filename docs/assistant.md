@@ -72,7 +72,8 @@ most. The AI presses keys, clicks and types, gets up to four pictures at a time,
 what it sees wrong. Nothing appears on your screen and nothing takes your keyboard. A model
 that takes no pictures gets only what was printed. Each picture is part of the conversation
 from then on, and is paid for as one. A mistake in the steps, or a computer that cannot draw,
-is told to the AI and is no attempt of the three. On Linux the program is told of your
+is told to the AI and is no attempt of the three. Nor are two errors in the same answer two
+attempts: the AI had not seen the first. On Linux the program is told of your
 display, and the system does not separate one window of it from another; what keeps it apart
 is Phosphor, which has no function that reads the screen or the keyboard of another program.
 
