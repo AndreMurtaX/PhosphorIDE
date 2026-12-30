@@ -1,6 +1,13 @@
 unit uphosphoroutline;
 
-{ The `function` definitions in a buffer, and where a name is defined.
+{ The functions, subs and types in a buffer, and where a name is defined.
+
+  WHAT CHANGED ON 2026-12-30. This read `function`, and one line of it. The language
+  has had `sub`, `type` and default values since 2026-12-28, and a header that goes on
+  in the lines below since 2026-12-30 ("The header of a routine" in Phosphor's language
+  reference has the grammar, written for tools that read Phosphor). So a header is now
+  read token by token, by THeader, across lines. Where a line begins inside a bracket
+  or a type is the walk's to know, as everything about position is.
 
   NO LCL IN HERE, for the reason `ubreakpoints`, `uphosphorcomplete` and
   `ufindinfiles` have none: every decision below is about characters, columns and
@@ -80,8 +87,7 @@ unit uphosphoroutline;
       the language's and the spelling is theirs.
     - `rem function ghost()`, `' function ghost()` and `println "function
       ghost()"` define nothing. Comments run to end of line and a string that
-      reaches one is a hard error rather than a continuation, which is why a
-      LINE AT A TIME is enough state for all of this.
+      reaches one is a hard error rather than a continuation.
 
   AND ARITY IS PART OF THE ANSWER, which is the finding that decides what
   FindOutlineFunc takes. `function len(a, b)` beside a call to `len("abcd")`
@@ -126,32 +132,48 @@ const
   MaxOutlineFuncs = 4096;
 
 type
+  TOutlineKind = (okFunction, okSub, okType);
+
   TOutlineFunc = record
-    { Folded, suffix included -- the form a call is matched against. }
+    Kind: TOutlineKind;
+    { Folded, suffix included -- the form a call is matched against. For
+      `type enemy` it is `enemy@`, the function that makes one. }
     Name: String;
     { As the user typed it. The fold is the language's; the spelling is theirs,
       and a list that renamed their functions to lower case would be lying about
       their file. }
     Display: String;
-    { The text between the parentheses, exactly as written, or '' for none. }
+    { The parameters as written, `amount, count = 1`, or '' for none. For a type,
+      its fields. Items has them one by one, and Names their names alone, folded. }
     Params: String;
-    { The `local` clause, exactly as written, or '' -- and it is on the HEADER line or
-      it does not exist: `local` is read only when it is the token right after the
-      closing parenthesis (engine/PhosphorCompiler.pas#TPhosphorCompiler.ParseFunction),
-      and a `local i` on a line of its own is a compile error rather than a declaration.
-      It is here so that F12 can tell a function's own parameter from a function of the
-      same name somewhere else in the file. }
+    Items: array of String;
+    Names: String;
+    { The names of its `local`s and constants, folded, `acc, i`, or ''. They stand in
+      the header, which ends at the first statement
+      (engine/PhosphorCompiler.pas#TPhosphorCompiler.DeclareHeader). It is here so that
+      F12 can tell a function's own name from a function of the same name somewhere
+      else in the file. }
     Locals: String;
-    { How many names are in it: 0 for `()`, and -1 when there is no parameter
-      list on the line at all -- which is what `function f` looks like for the
-      second it takes to type the rest, and which the compiler refuses. }
+    { How many there are: 0 for `()`, and -1 when there is no parameter
+      list at all, or one that does not close -- which is what `function f` looks
+      like for the second it takes to type the rest, and which the compiler refuses. }
     ParamCount: Integer;
+    { The fewest a call may pass; the rest have default values. }
+    Required: Integer;
     Line: Integer;       // 1-based, the line the `function` word is on
     Column: Integer;     // 1-based BYTE column where the NAME starts
-    EndLine: Integer;    // 1-based line of its endfunction, or 0 if unterminated
+    EndLine: Integer;    // 1-based line of its terminator, or 0 if unterminated
     Nested: Boolean;     // opened while another was still open
   end;
   TOutlineFuncs = array of TOutlineFunc;
+
+  { One `include "lib/shapes.bas"`. Column and Size are the string's, quotes and
+    all. }
+  TIncludeLine = record
+    Name: String;
+    Line, Column, Size: Integer;
+  end;
+  TIncludeLines = array of TIncludeLine;
 
 { Every definition in the buffer, in SOURCE ORDER.
 
@@ -164,8 +186,22 @@ function ScanOutline(ALines: TStrings): TOutlineFuncs;
   exists so that a test fixture is a literal rather than a file. }
 function ScanOutlineText(const AText: String): TOutlineFuncs;
 
-{ `twice%(n%)`, `noargs()`, or `half` for a header with no parameter list yet. }
+{ Every `include` in the buffer, in order. It is a word only at the top level and
+  before a string (engine/PhosphorCompiler.pas#TPhosphorCompiler.ParseInclude). }
+function ScanIncludes(ALines: TStrings): TIncludeLines;
+
+{ `twice%(n%)`, `noargs()`, `sub greet(who$)`, `type enemy (x, y)`, or `half` for a
+  header with no parameter list yet. }
 function OutlineRowText(const AFunc: TOutlineFunc): String;
+
+{ Can a call with AArgCount arguments reach it? A negative count is "the call site
+  does not say", and any will do. }
+function TakesArgs(const AFunc: TOutlineFunc; AArgCount: Integer): Boolean;
+
+{ The parameters for the balloon, with the one at AArgIndex marked as
+  uphosphorcomplete.SignatureText marks it: `price(amount, [count = 1])`. '' when
+  the list is not known. }
+function FuncSignature(const AFunc: TOutlineFunc; AArgIndex: Integer): String;
 
 { The index of the first definition of AName taking AArgCount parameters, or -1.
 
@@ -225,39 +261,312 @@ function CallArgCount(const ALine: String; ANameEnd: Integer): Integer;
 
 implementation
 
-procedure AddFunc(var AFuncs: TOutlineFuncs; const AFunc: TOutlineFunc);
-var
-  N: Integer;
+function AddFunc(var AFuncs: TOutlineFuncs; const AFunc: TOutlineFunc): Integer;
 begin
-  N := Length(AFuncs);
-  if N >= MaxOutlineFuncs then
+  Result := Length(AFuncs);
+  if Result >= MaxOutlineFuncs then
+    Exit(-1);
+  SetLength(AFuncs, Result + 1);
+  AFuncs[Result] := AFunc;
+end;
+
+procedure AddName(var AList: String; const AName: String);
+begin
+  if AList <> '' then
+    AList := AList + ', ';
+  AList := AList + AName;
+end;
+
+type
+  { Where in a definition the scan is. A header may take many lines, so this
+    outlives one. }
+  THeaderPart = (
+    hpNone,
+    hpName,       // the name is read; a parenthesis should follow
+    hpParams,     // between the parentheses
+    hpGap,        // after them: `local`, `const`, a separator, or the body
+    hpNames,      // in the list of a `local` or a `const`
+    hpFields      // in a type
+  );
+
+  { One definition being read. }
+  THeader = object
+    Part: THeaderPart;
+    F: TOutlineFunc;
+    { The item being read: a parameter or a field, `count = 1`. }
+    ItemText, ItemName: String;
+    ItemValued: Boolean;
+    PieceFrom, PieceTo: Integer;      // the part of it on this line
+    { In hpNames. }
+    AfterName, InValue, ValueEnded: Boolean;
+    procedure BeginDefinition(const AFunc: TOutlineFunc; APart: THeaderPart);
+    procedure FlushPiece(const ALine: String);
+    procedure EndItem(const ALine: String);
+    procedure AddToItem(const AWalk: TLineWalk; ALevel: Integer);
+    { True when the token was the header's; False hands it to the scan. }
+    function Take(var AWalk: TLineWalk; ALineNo: Integer): Boolean;
+    procedure BeginLine(const AWalk: TLineWalk);
+    procedure EndLine(const AWalk: TLineWalk);
+  end;
+
+procedure THeader.BeginDefinition(const AFunc: TOutlineFunc; APart: THeaderPart);
+begin
+  Part := APart;
+  F := AFunc;
+  ItemText := '';
+  ItemName := '';
+  ItemValued := False;
+  PieceFrom := 0;
+  PieceTo := 0;
+end;
+
+procedure THeader.FlushPiece(const ALine: String);
+begin
+  if PieceFrom = 0 then
     Exit;
-  SetLength(AFuncs, N + 1);
-  AFuncs[N] := AFunc;
+  { A line break in a list is a space, and so is a comment. }
+  if ItemText <> '' then
+    ItemText := ItemText + ' ';
+  ItemText := ItemText + Copy(ALine, PieceFrom, PieceTo - PieceFrom);
+  PieceFrom := 0;
+end;
+
+procedure THeader.EndItem(const ALine: String);
+begin
+  FlushPiece(ALine);
+  SetLength(F.Items, Length(F.Items) + 1);
+  F.Items[High(F.Items)] := ItemText;
+  F.ParamCount := Length(F.Items);
+  AddName(F.Params, ItemText);
+  if ItemName <> '' then
+    AddName(F.Names, ItemName);
+  { Once one has a value, all after it do; and every field of a type is optional. }
+  if (F.Kind <> okType) and not ItemValued then
+    F.Required := F.ParamCount;
+  ItemText := '';
+  ItemName := '';
+  ItemValued := False;
+end;
+
+procedure THeader.AddToItem(const AWalk: TLineWalk; ALevel: Integer);
+begin
+  if (PieceFrom = 0) and (ItemText = '') and (AWalk.Token = wtWord) then
+    ItemName := AWalk.Word;
+  if (AWalk.Token = wtSymbol) and (AWalk.Word = '=') and (AWalk.Depth = ALevel) then
+    ItemValued := True;
+  if PieceFrom = 0 then
+    PieceFrom := AWalk.Col;
+  PieceTo := AWalk.Col + AWalk.Size;
+end;
+
+function THeader.Take(var AWalk: TLineWalk; ALineNo: Integer): Boolean;
+var
+  Symbol: String;
+begin
+  Result := True;
+  Symbol := '';
+  if AWalk.Token = wtSymbol then
+    Symbol := AWalk.Word;
+
+  case Part of
+    hpName:
+      begin
+        if Symbol = '(' then
+        begin
+          Part := hpParams;
+          F.ParamCount := 0;
+          Exit;
+        end;
+        Part := hpNone;
+      end;
+
+    hpParams:
+      begin
+        if AWalk.Depth = 0 then
+        begin
+          if (Length(F.Items) > 0) or (ItemText <> '') or (PieceFrom > 0) then
+            EndItem(AWalk.Line);
+          Part := hpGap;
+        end
+        { AT THIS LEVEL ONLY. `f(a = g(1, 2))` has ONE parameter. }
+        else if (Symbol = ',') and (AWalk.Depth = 1) then
+          EndItem(AWalk.Line)
+        else
+          AddToItem(AWalk, 1);
+        Exit;
+      end;
+
+    hpFields:
+      begin
+        if (AWalk.Token = wtWord) and (AWalk.Word = 'endtype') and (AWalk.Depth = 0) then
+        begin
+          if (ItemText <> '') or (PieceFrom > 0) then
+            EndItem(AWalk.Line);
+          F.EndLine := ALineNo;
+          AWalk.InType := False;
+          Part := hpNone;
+        end
+        else if ((Symbol = ',') or (Symbol = ':')) and (AWalk.Depth = 0) then
+        begin
+          if (ItemText <> '') or (PieceFrom > 0) then
+            EndItem(AWalk.Line);
+        end
+        else
+          AddToItem(AWalk, 0);
+        Exit;
+      end;
+
+    hpNames:
+      if InValue then
+      begin
+        if AWalk.Depth > 0 then
+          Exit;
+        if Symbol = ',' then
+        begin
+          InValue := False;
+          AfterName := False;
+          Exit;
+        end;
+        { A VALUE ENDS WHERE AN OPERAND FOLLOWS AN OPERAND, which is how the
+          compiler ends it too
+          (engine/PhosphorCompiler.pas#TPhosphorCompiler.DeclareHeader). }
+        if (Symbol = '') and ValueEnded and not IsWordOperator(AWalk.Word) then
+          Part := hpGap
+        else if Symbol = ':' then
+          Part := hpGap
+        else
+        begin
+          ValueEnded := (Symbol = ')') or (Symbol = ']') or (Symbol = '}') or
+            ((Symbol = '') and not IsWordOperator(AWalk.Word));
+          Exit;
+        end;
+      end
+      else if AfterName then
+      begin
+        AfterName := False;
+        if Symbol = ',' then
+          Exit;
+        if Symbol = '=' then
+        begin
+          InValue := True;
+          ValueEnded := False;
+          Exit;
+        end;
+        Part := hpGap;
+      end
+      else
+      begin
+        if AWalk.Token = wtWord then
+        begin
+          AddName(F.Locals, AWalk.Word);
+          AfterName := True;
+          Exit;
+        end;
+        Part := hpGap;
+      end;
+  end;
+
+  if Part = hpGap then
+  begin
+    if Symbol = ':' then
+      Exit;
+    { ONLY WHEN A NAME FOLLOWS: `local = 3` is a statement, the first one. }
+    if (AWalk.Token = wtWord) and (WalkNameFollows(AWalk) <> '') and
+       ((AWalk.Word = 'local') or (AWalk.Word = 'const')) then
+    begin
+      Part := hpNames;
+      AfterName := False;
+      InValue := False;
+      Exit;
+    end;
+    Part := hpNone;
+  end;
+  Result := False;
+end;
+
+procedure THeader.BeginLine(const AWalk: TLineWalk);
+begin
+  { A list whose parenthesis was let go of, or a type: see uphosphorfold's rules 8
+    and 9. How many parameters it will have is not known, which is not "none". }
+  if (Part = hpParams) and (AWalk.Depth = 0) then
+  begin
+    F.ParamCount := -1;
+    F.Required := 0;
+    F.Params := '';
+    F.Items := nil;
+    Part := hpNone;
+  end
+  else if (Part = hpFields) and not AWalk.InType then
+    Part := hpNone;
+end;
+
+procedure THeader.EndLine(const AWalk: TLineWalk);
+begin
+  case Part of
+    hpName: Part := hpNone;
+    hpParams: FlushPiece(AWalk.Line);
+    hpNames: if AWalk.Depth = 0 then Part := hpGap;
+    hpFields:
+      begin
+        FlushPiece(AWalk.Line);
+        if (AWalk.Depth = 0) and (ItemText <> '') then
+          EndItem(AWalk.Line);
+      end;
+  end;
 end;
 
 function ScanOutline(ALines: TStrings): TOutlineFuncs;
 var
   W: TLineWalk;
-  LineNo, I, NameAt, LocalAt, Open: Integer;
+  State: TWalkState;
+  H: THeader;
+  LineNo, I, NameAt, Open, Current: Integer;
   Nm: String;
   F: TOutlineFunc;
+  Closes: TOutlineKind;
+
+  procedure Keep;
+  begin
+    if Current >= 0 then
+      Result[Current] := H.F;
+    if H.Part = hpNone then
+      Current := -1;
+  end;
+
 begin
   Result := nil;
   if ALines = nil then
     Exit;
   Open := 0;
+  Current := -1;
+  State := Default(TWalkState);
+  H.BeginDefinition(Default(TOutlineFunc), hpNone);
 
   for LineNo := 1 to ALines.Count do
   begin
-    WalkLine(W, ALines[LineNo - 1]);
+    WalkLine(W, ALines[LineNo - 1], State);
+    if H.Part <> hpNone then
+    begin
+      H.BeginLine(W);
+      Keep;
+    end;
+
     while WalkNext(W) do
     begin
+      if H.Part <> hpNone then
+      begin
+        if H.Take(W, LineNo) then
+        begin
+          Keep;
+          Continue;
+        end;
+        Keep;
+      end;
       if W.Token <> wtWord then
         Continue;
 
       { --- a terminator ------------------------------------------------- }
-      if (W.Word = 'endfunction') and (W.Depth = 0) then
+      if ((W.Word = 'endfunction') or (W.Word = 'endsub')) and (W.Depth = 0) then
       begin
         { CLOSES WHEREVER IT APPEARS AT DEPTH 0, and not only at a statement
           position. The depth is what says it is a terminator at all:
@@ -268,66 +577,128 @@ begin
           the header reader below has already eaten -- or a variable nobody
           writes. The walk has already merged `end function` into this one
           word, so both spellings arrive here the same. }
-        if Open > 0 then
-        begin
-          for I := High(Result) downto 0 do
-            if Result[I].EndLine = 0 then
+        if W.Word = 'endsub' then
+          Closes := okSub
+        else
+          Closes := okFunction;
+        for I := High(Result) downto 0 do
+          if (Result[I].Kind <> okType) and (Result[I].EndLine = 0) then
+          begin
+            { The innermost, and only when it is the same kind: the rule the
+              folder has. `endsub` in a function is a variable. }
+            if Result[I].Kind = Closes then
             begin
               Result[I].EndLine := LineNo;
-              Break;
+              Dec(Open);
             end;
-          Dec(Open);
-        end;
+            Break;
+          end;
         Continue;
       end;
 
       { --- a definition ------------------------------------------------- }
-      if W.AtStatement and (W.Word = 'function') and (W.Depth = 0) then
+      F := Default(TOutlineFunc);
+      if WalkAtRoutine(W) then
       begin
-        { THE NAME, THE PARAMETERS AND THE LOCALS ARE NOT TOKENS THE WALK HAS AN
-          OPINION ABOUT, so this reads them straight out of the line and hands
-          the walk back where it finished. }
-        WalkSkipSpace(W);
-        Nm := WalkTakeIdent(W, NameAt);
-        if Nm <> '' then
-        begin
-          F := Default(TOutlineFunc);
-          F.Name := LowerCase(Nm);
-          F.Display := Nm;
-          F.Line := LineNo;
-          F.Column := NameAt;
-          F.Nested := Open > 0;
-          WalkSkipSpace(W);
-          if (W.At <= W.Len) and (W.Line[W.At] = '(') then
-          begin
-            F.Params := WalkTakeParens(W, F.ParamCount);
-            WalkSkipSpace(W);
-            { A WORD AND NOT FIVE BYTES. `function f() local_total = 0` compiles
-              and runs, and matching a prefix made `_total = 0` the local list --
-              so `IsParamOrLocal` answered yes for `_total`, which is not a name
-              anybody declared. Measured 2026-09-17; the byte-prefix form was
-              here before the rule was extracted and moved across unchanged. }
-            LocalAt := W.At;
-            if LowerCase(WalkTakeIdent(W, NameAt)) = 'local' then
-            begin
-              { To the end of the line, or to the `:` that ends the header's
-                statement. Whatever is here is a list of names. }
-              LocalAt := W.At;
-              while (W.At <= W.Len) and (W.Line[W.At] <> ':') and
-                    (W.Line[W.At] <> '''') do
-                Inc(W.At);
-              F.Locals := Trim(Copy(W.Line, LocalAt, W.At - LocalAt));
-            end
-            else
-              W.At := LocalAt;        // not a `local` clause: put the word back
-          end
-          else
-            F.ParamCount := -1;
-          AddFunc(Result, F);
-          Inc(Open);
-        end;
+        if W.Word = 'sub' then
+          F.Kind := okSub;
+      end
+      else if WalkAtType(W) then
+        F.Kind := okType
+      else
+        Continue;
+
+      { THE NAME IS NOT A TOKEN THE WALK HAS AN OPINION ABOUT -- `function if(a)`
+        is legal -- so it is read straight out of the line. }
+      WalkSkipSpace(W);
+      Nm := WalkTakeIdent(W, NameAt);
+      if Nm = '' then
+        Continue;
+      F.Name := LowerCase(Nm);
+      F.Display := Nm;
+      F.Line := LineNo;
+      F.Column := NameAt;
+      if F.Kind = okType then
+      begin
+        { What a program writes is the maker. }
+        F.Name := F.Name + '@';
+        F.ParamCount := 0;
+        W.InType := True;
+        H.BeginDefinition(F, hpFields);
+      end
+      else
+      begin
+        F.ParamCount := -1;
+        F.Nested := Open > 0;
+        Inc(Open);
+        H.BeginDefinition(F, hpName);
       end;
+      Current := AddFunc(Result, F);
     end;
+
+    if H.Part <> hpNone then
+    begin
+      H.EndLine(W);
+      Keep;
+    end;
+    State := WalkEnd(W);
+  end;
+
+  { The buffer ended inside a parameter list. }
+  if H.Part = hpParams then
+  begin
+    State := Default(TWalkState);
+    WalkLine(W, '', State);
+    H.BeginLine(W);
+    Keep;
+  end;
+end;
+
+function ScanIncludes(ALines: TStrings): TIncludeLines;
+var
+  W: TLineWalk;
+  State: TWalkState;
+  LineNo, I, N: Integer;
+  Raw, Name: String;
+begin
+  Result := nil;
+  if ALines = nil then
+    Exit;
+  State := Default(TWalkState);
+  for LineNo := 1 to ALines.Count do
+  begin
+    WalkLine(W, ALines[LineNo - 1], State);
+    while WalkNext(W) do
+    begin
+      if (W.Token = wtWord) and WalkAtType(W) then
+        W.InType := True
+      else if (W.Token = wtWord) and (W.Word = 'endtype') and (W.Depth = 0) then
+        W.InType := False;
+      if W.InType or (W.Token <> wtWord) or (W.Word <> 'include') or
+         not (W.AtStatement and W.AtProgramLevel) then
+        Continue;
+      if not (WalkNext(W) and (W.Token = wtString)) then
+        Continue;
+      Raw := Copy(W.Line, W.Col + 1, W.Size - 1);
+      if (Raw = '') or (Raw[Length(Raw)] <> '"') then
+        Continue;                      // still being typed
+      Name := '';
+      I := 1;
+      while I < Length(Raw) do
+      begin
+        if (Raw[I] = '\') or (Raw[I] = '"') then
+          Inc(I);
+        Name := Name + Raw[I];
+        Inc(I);
+      end;
+      N := Length(Result);
+      SetLength(Result, N + 1);
+      Result[N].Name := Name;
+      Result[N].Line := LineNo;
+      Result[N].Column := W.Col;
+      Result[N].Size := W.Size;
+    end;
+    State := WalkEnd(W);
   end;
 end;
 
@@ -350,8 +721,42 @@ function OutlineRowText(const AFunc: TOutlineFunc): String;
 begin
   if AFunc.ParamCount < 0 then
     Result := AFunc.Display
+  else if AFunc.Kind = okType then
+    Result := AFunc.Display + ' (' + AFunc.Params + ')'
   else
-    Result := AFunc.Display + '(' + Trim(AFunc.Params) + ')';
+    Result := AFunc.Display + '(' + AFunc.Params + ')';
+  case AFunc.Kind of
+    okSub: Result := 'sub ' + Result;
+    okType: Result := 'type ' + Result;
+  end;
+end;
+
+function TakesArgs(const AFunc: TOutlineFunc; AArgCount: Integer): Boolean;
+begin
+  Result := (AArgCount < 0) or
+    ((AArgCount >= AFunc.Required) and (AArgCount <= AFunc.ParamCount));
+end;
+
+function FuncSignature(const AFunc: TOutlineFunc; AArgIndex: Integer): String;
+var
+  I: Integer;
+begin
+  if AFunc.ParamCount < 0 then
+    Exit('');
+  Result := '';
+  for I := 0 to High(AFunc.Items) do
+  begin
+    if I > 0 then
+      Result := Result + ', ';
+    if I = AArgIndex then
+      Result := Result + '[' + AFunc.Items[I] + ']'
+    else
+      Result := Result + AFunc.Items[I];
+  end;
+  Result := '(' + Result + ')';
+  if AFunc.Kind = okType then
+    Result := '@' + Result;
+  Result := AFunc.Display + Result;
 end;
 
 function FindOutlineFunc(const AFuncs: TOutlineFuncs; const AName: String;
@@ -365,8 +770,7 @@ begin
     Exit;
   Want := LowerCase(AName);
   for I := 0 to High(AFuncs) do
-    if (AFuncs[I].Name = Want) and
-       ((AArgCount < 0) or (AFuncs[I].ParamCount = AArgCount)) then
+    if (AFuncs[I].Name = Want) and TakesArgs(AFuncs[I], AArgCount) then
       Exit(I);
 end;
 
@@ -389,7 +793,7 @@ var
   I: Integer;
   Want, Each: String;
   Seen: array of Integer;
-  J: Integer;
+  J, N: Integer;
   Known: Boolean;
 begin
   Result := '';
@@ -399,19 +803,22 @@ begin
   begin
     if (AFuncs[I].Name <> Want) or (AFuncs[I].ParamCount < 0) then
       Continue;
-    Known := False;
-    for J := 0 to High(Seen) do
-      if Seen[J] = AFuncs[I].ParamCount then
-        Known := True;
-    if Known then
-      Continue;
-    SetLength(Seen, Length(Seen) + 1);
-    Seen[High(Seen)] := AFuncs[I].ParamCount;
-    Each := IntToStr(AFuncs[I].ParamCount);
-    if Result = '' then
-      Result := Each
-    else
-      Result := Result + ', ' + Each;
+    for N := AFuncs[I].Required to AFuncs[I].ParamCount do
+    begin
+      Known := False;
+      for J := 0 to High(Seen) do
+        if Seen[J] = N then
+          Known := True;
+      if Known then
+        Continue;
+      SetLength(Seen, Length(Seen) + 1);
+      Seen[High(Seen)] := N;
+      Each := IntToStr(N);
+      if Result = '' then
+        Result := Each
+      else
+        Result := Result + ', ' + Each;
+    end;
   end;
   { `1, 2 or 3` rather than `1, 2, 3`, because this goes into a sentence. }
   I := LastDelimiter(',', Result);
@@ -427,13 +834,14 @@ var
 begin
   Result := False;
   Want := LowerCase(Trim(AName));
-  if (Want = '') or ((AFunc.Params = '') and (AFunc.Locals = '')) then
+  { A field is no variable of the type's: `x` in a default is the program's. }
+  if (Want = '') or (AFunc.Kind = okType) then
     Exit;
   L := TStringList.Create;
   try
     L.Delimiter := ',';
     L.StrictDelimiter := True;
-    L.DelimitedText := AFunc.Params + ',' + AFunc.Locals;
+    L.DelimitedText := AFunc.Names + ',' + AFunc.Locals;
     for I := 0 to L.Count - 1 do
       if LowerCase(Trim(L[I])) = Want then
         Exit(True);
@@ -455,7 +863,10 @@ begin
     { AN UNTERMINATED DEFINITION RUNS TO THE END, which is what it looks like on
       screen and what the compiler will say about it. }
     if Last = 0 then
-      Last := MaxInt;
+      if AFuncs[I].Kind = okType then
+        Last := AFuncs[I].Line
+      else
+        Last := MaxInt;
     if ALine <= Last then
       Result := I;         // the innermost wins: later entries overwrite
   end;

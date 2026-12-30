@@ -57,9 +57,10 @@ unit usynphosphor;
   the end of the file.
 
   WHAT IT DID NOT COST is the thing the range state was avoided for. There is
-  still no lexical state across lines: no block comment, no multi-line string,
-  and GetRange/SetRange/ResetRange are the base class's, carrying the fold stack
-  and nothing else. A line is still coloured by looking at that line alone.
+  still no lexical state across lines: no block comment, no multi-line string. A
+  line is still coloured by looking at that line alone. GetRange/SetRange/ResetRange
+  are the base class's; since 2026-12-30 the range carries, beside the fold stack,
+  uphosphorfold's TWalkState, because a bracket may close some lines below.
 
   AND THE FOLD DECISIONS ARE NOT MADE HERE. They are `uphosphorfold`'s, computed
   structurally from the line's text -- not from what this unit painted. That is
@@ -105,6 +106,9 @@ type
     FTokenKind: TPhosphorTokenKind;
     FInString: Boolean;     // mid-literal, between two emitted pieces
     FFirstOnLine: Boolean;  // no code token emitted on this line yet
+    { The two code tokens before this one, folded, '' for anything but a word. They
+      are how `each` and `in` are told from variables of those names. }
+    FBefore, FBefore2: String;
 
     { What this line does to the block structure, decided once in SetLine by
       uphosphorfold and then drained in Next at the token each event names. The
@@ -135,15 +139,16 @@ type
     procedure ScanString;
     procedure ScanSymbol;
     function LooksLikeLabel: Boolean;
+    function InItsPlace(const AWord: String): Boolean;
     procedure DrainFoldEvents;
     function TopPhosphorBlock: TPhosphorBlock;
   protected
     function GetIdentChars: TSynIdentChars; override;
     function GetSampleSource: String; override;
 
-    { The four SynEdit asks of a fold highlighter, and only four: this unit
-      carries no other range state, so GetRange, SetRange and ResetRange are the
-      base class's untouched -- they shuttle the fold stack and nothing else. }
+    { The four SynEdit asks of a fold highlighter, and only four: GetRange,
+      SetRange and ResetRange are the base class's untouched. They shuttle the
+      fold stack and RangeType, where SetLine keeps the state of the walk. }
     procedure CreateRootCodeFoldBlock; override;
     function GetFoldConfigCount: Integer; override;
     function GetFoldConfigInternalCount: Integer; override;
@@ -318,7 +323,24 @@ end;
 
 { ------------------------------------------------------------------ scanning - }
 
+{ TWalkState in a pointer, which is what a range carries. nil is all zeros, and it
+  is what a range begins as. }
+function PackState(const AState: TWalkState): Pointer;
+begin
+  Result := Pointer(PtrUInt(AState.Depth) * 4 + PtrUInt(Ord(AState.IfWaits)) * 2 +
+                    PtrUInt(Ord(AState.InType)));
+end;
+
+function UnpackState(APacked: Pointer): TWalkState;
+begin
+  Result.Depth := PtrUInt(APacked) div 4;
+  Result.IfWaits := (PtrUInt(APacked) and 2) <> 0;
+  Result.InType := (PtrUInt(APacked) and 1) <> 0;
+end;
+
 procedure TSynPhosphorSyn.SetLine(const NewValue: String; LineNumber: Integer);
+var
+  State: TWalkState;
 begin
   inherited SetLine(NewValue, LineNumber);
   FLine := NewValue;
@@ -326,11 +348,19 @@ begin
   FRun := 1;
   FInString := False;
   FFirstOnLine := True;
+  FBefore := '';
+  FBefore2 := '';
   { ONCE PER LINE, BEFORE ANY TOKEN. The decisions need the whole line -- an
     `if` opens a block only when nothing follows its `then`, and a block that
     opens and closes here folds nothing -- so they cannot be made token by
     token. See uphosphorfold's header for the six legal programs that proved it. }
-  FFoldEvents := ScanFoldLine(NewValue);
+  State := UnpackState(CodeFoldRange.RangeType);
+  FFoldEvents := ScanFoldLine(NewValue, State);
+  { AND WHAT THE LINE LEAVES FOR THE NEXT ONE goes in the range SynEdit keeps for
+    each line, beside the fold stack. Its Compare reads RangeType, so a bracket
+    that opens or closes makes the lines below be scanned again, and one that
+    changes nothing stops the rescan where it always stopped. }
+  CodeFoldRange.RangeType := PackState(State);
   FFoldNext := 0;
   Next;
 end;
@@ -429,6 +459,39 @@ begin
   Result := (I <= FLineLen) and (FLine[I] = ':');
 end;
 
+{ `sub`, `type`, `each`, `in` and `include` are words only in one place each, and
+  names everywhere else (engine/PhosphorCompiler.pas#TPhosphorCompiler.TypeAhead,
+  and ParseStatementBody beside it). Unlike `next`, they are names people really
+  give -- `type = 3` -- so they are coloured by where they stand. }
+function TSynPhosphorSyn.InItsPlace(const AWord: String): Boolean;
+var
+  I, Start: Integer;
+  After: String;
+begin
+  if AWord = 'each' then
+    Exit(FBefore = 'for');
+  if AWord = 'in' then
+    Exit(FBefore2 = 'each');
+  if (AWord <> 'sub') and (AWord <> 'type') and (AWord <> 'include') then
+    Exit(True);
+  if FBefore = 'end' then
+    Exit(AWord <> 'include');
+  I := FRun;
+  while (I <= FLineLen) and (FLine[I] in [#1..#32]) do
+    Inc(I);
+  if I > FLineLen then
+    Exit(False);
+  if AWord = 'include' then
+    Exit(FLine[I] = '"');
+  if not (FLine[I] in IdentStart) then
+    Exit(False);
+  Start := I;
+  while (I <= FLineLen) and (FLine[I] in IdentChar) do
+    Inc(I);
+  After := LowerCase(Copy(FLine, Start, I - Start));
+  Result := (After <> 'and') and (After <> 'or') and (After <> 'mod');
+end;
+
 procedure TSynPhosphorSyn.ScanIdentifier;
 var
   Word: String;
@@ -441,6 +504,13 @@ begin
     Inc(FRun);
 
   Word := LowerCase(Copy(FLine, FTokenPos, FRun - FTokenPos));
+
+  { WHAT FOLLOWS A DOT IS A FIELD, whatever else the word is: `n@.next`. }
+  if (FTokenPos > 1) and (FLine[FTokenPos - 1] = '.') then
+  begin
+    FTokenKind := ptkIdentifier;
+    Exit;
+  end;
 
   { `rem` is not a word the parser decides about: the LEXER swallows the rest of
     the line the moment it sees it, so `rem` is a comment and `remark` is not
@@ -464,7 +534,8 @@ begin
     The ORDER of the old chain is preserved where it mattered: `error` is both a
     keyword and a core built-in, the chain asked keywords first, and the
     generator's merge keeps that -- see PhosphorClassify. }
-  if PhosphorClassify(Word, Kind) then
+  if PhosphorClassify(Word, Kind) and
+     ((Kind <> pwkKeyword) or InItsPlace(Word)) then
     case Kind of
       pwkOperator: FTokenKind := ptkOperatorWord;
       pwkLiteral: FTokenKind := ptkLiteral;
@@ -619,6 +690,10 @@ begin
     ScanSymbol;
   finally
     FFirstOnLine := False;
+    FBefore2 := FBefore;
+    FBefore := '';
+    if C in IdentStart then
+      FBefore := LowerCase(Copy(FLine, FTokenPos, FRun - FTokenPos));
     DrainFoldEvents;
   end;
 end;
@@ -635,7 +710,7 @@ end;
 
 function TSynPhosphorSyn.GetFoldConfigCount: Integer;
 begin
-  { The CONFIGURABLE prefix: the seven real kinds, without pbNone. }
+  { The CONFIGURABLE prefix: the nine real kinds, without pbNone. }
   Result := Ord(pbNone);
 end;
 

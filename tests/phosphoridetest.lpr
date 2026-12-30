@@ -537,6 +537,30 @@ begin
     CheckEq('a backslash outside a string is integer division', '\', Texts[6]);
     Check('  and it is a symbol', Kinds[6] = ptkSymbol);
 
+    { WORDS ONLY IN THEIR PLACE, since 2026-12-30: names people give to variables. }
+    Scan('sub greet(a)');
+    Check('sub before a name is a word', Kinds[0] = ptkKeyword);
+    Scan('sub = 1');
+    Check('  and a variable otherwise', Kinds[0] = ptkIdentifier);
+    Scan('end sub');
+    Check('  and a word after end', Kinds[2] = ptkKeyword);
+    Scan('type enemy');
+    Check('type likewise', Kinds[0] = ptkKeyword);
+    Scan('println type + 1');
+    Check('  and a variable otherwise', Kinds[2] = ptkIdentifier);
+    Scan('include "a.bas"');
+    Check('include before a string', Kinds[0] = ptkKeyword);
+    Scan('include = 1');
+    Check('  and a variable otherwise', Kinds[0] = ptkIdentifier);
+    Scan('for each x in c@');
+    Check('each and in are words there',
+      (Kinds[2] = ptkKeyword) and (Kinds[6] = ptkKeyword));
+    Scan('in = each');
+    Check('  and variables otherwise',
+      (Kinds[0] = ptkIdentifier) and (Kinds[4] = ptkIdentifier));
+    Scan('n@.next = 0');
+    Check('what follows a dot is a field', Kinds[2] = ptkIdentifier);
+
     Scan('');
     CheckEqInt('an empty line has no tokens', 0, Length(Kinds));
   finally
@@ -722,7 +746,8 @@ begin
              Length(PhosphorSignatures('zzqzz')));
   Check('lookup is case-insensitive here too',
         Length(PhosphorSignatures('MID$')) = 2);
-  { 1163 names as of Phosphor main (2026-10-10, after 0.1.0): 1142 at 0.1.0,
+  { 1334 names as of Phosphor main on 2026-12-30: records, typed arrays, charts,
+    games, sound and the web package came in since. 1163 on 2026-10-10: 1142 at 0.1.0,
     plus the crypto library's 8 (sha256$ sha1$ md5$ hmac_sha256$ pbkdf2_sha256$
     password_hash$ password_verify? crypto_equal?) and the grid's and control's 8
     (stringgrid_row stringgrid_col stringgrid_cursor@ stringgrid_onselect@
@@ -733,7 +758,7 @@ begin
     dict_free, json_free and http_clientcert -- tools/gen-keywords.py's
     EXPECTED_SIG_NAMES, which is where the number is decided. }
   CheckEqInt('the table holds what the unit says it holds',
-             PhosphorSignatureNameCount, 1163);
+             PhosphorSignatureNameCount, 1334);
 
   { --- which call the caret is in ------------------------------------------ }
   Check('inside a call', CallAt('mid$(s, 1', 10, Nm, Arg));
@@ -1221,6 +1246,134 @@ end;
 
 { ------------------------------------------------------------- the outline -- }
 
+{ The routines and records of 2026-12-28 and the headers of 2026-12-30. Every program
+  here is one Phosphor runs, but for the ones that say they are half typed. }
+procedure TestNewHeaders;
+var
+  F: TOutlineFuncs;
+  Inc: TIncludeLines;
+  L: TStringList;
+
+  procedure Scan(const ALines: array of String);
+  var
+    I: Integer;
+    Text: String;
+  begin
+    Text := '';
+    for I := 0 to High(ALines) do
+      Text := Text + ALines[I] + #10;
+    F := ScanOutlineText(Text);
+    SetLength(F, Length(F) + 4);       // so that a missing one is a red check
+  end;
+
+  function Count: Integer;
+  begin
+    Result := Length(F) - 4;
+  end;
+
+begin
+  { --- default values ------------------------------------------------------ }
+  Scan(['function price(amount, count = 1, tag$ = "a, b") local gross = amount * count, off',
+        '  return gross', 'end function']);
+  CheckEq('the row shows the values', 'price(amount, count = 1, tag$ = "a, b")',
+          OutlineRowText(F[0]));
+  CheckEqInt('three parameters', 3, F[0].ParamCount);
+  CheckEqInt('  one of them required', 1, F[0].Required);
+  CheckEq('  whose names are known', 'amount, count, tag$', F[0].Names);
+  CheckEq('and the locals, without their values', 'gross, off', F[0].Locals);
+  CheckEqInt('two arguments reach it', 0, FindOutlineFunc(F, 'price', 2));
+  CheckEqInt('and none do not', -1, FindOutlineFunc(F, 'price', 0));
+  CheckEq('the message names every count', '1, 2 or 3', OutlineArities(F, 'price'));
+  CheckEq('the balloon marks the argument', 'price(amount, [count = 1], tag$ = "a, b")',
+          FuncSignature(F[0], 1));
+  Scan(['function f(a, b = g(1, 2))', 'end function']);
+  CheckEqInt('a comma inside a value separates nothing', 2, F[0].ParamCount);
+  Check('and a name inside a value is not a parameter', not IsParamOrLocal(F[0], 'g'));
+
+  { --- a header of many lines ----------------------------------------------- }
+  Scan(['function price2(amount,   '' how much',
+        '                count = 1)',
+        ''' a line for each part',
+        '',
+        'local gross = amount * count',
+        'local off',
+        'const TAX = 0.2, TITLE$ = "x"',
+        'const FREE = -100',
+        '  if gross >= FREE then off = 10',
+        '  local = 3',
+        'end function']);
+  CheckEq('it reads as one line', 'price2(amount, count = 1)', OutlineRowText(F[0]));
+  CheckEq('with all it declares', 'gross, off, tax, title$, free', F[0].Locals);
+  CheckEqInt('and it ends where it ends', 11, F[0].EndLine);
+  Scan(['function f()', '  local = 3', '  local x', 'end function']);
+  CheckEq('the first statement ends the header', '', F[0].Locals);
+  Scan(['function f() local a, b return a', 'end function']);
+  CheckEq('a statement right after the last name', 'a, b', F[0].Locals);
+  Scan(['function f() local a = 1 : local b = (2 + 3) const C = 4 : return a, x', 'end function']);
+  CheckEq('a value ends where an operand follows an operand', 'a, b, c', F[0].Locals);
+  Scan(['function f() local a = 1 : return a : end function', 'function g()', 'end function']);
+  CheckEqInt('a header on the line of its end', 1, F[0].EndLine);
+  Check('  leaves nothing open', not F[1].Nested);
+
+  { --- subs ------------------------------------------------------------------ }
+  Scan(['sub greet(who$)', '  println who$', 'end sub', 'sub = 1', 'sub:', 'endsub = 2',
+        'sub bye()', 'endsub']);
+  CheckEqInt('two subs, a variable and a label', 2, Count);
+  CheckEq('shown as what it is', 'sub greet(who$)', OutlineRowText(F[0]));
+  CheckEqInt('  with its end', 3, F[0].EndLine);
+  CheckEqInt('  in both spellings', 8, F[1].EndLine);
+  Scan(['function f()', '  endsub = 1', '  return 2', 'end function']);
+  CheckEqInt('endsub ends no function', 4, F[0].EndLine);
+
+  { --- records --------------------------------------------------------------- }
+  Scan(['type enemy', '  x, y', '  speed = 2    '' a comment', '  name$ = "bat"',
+        '  pos@ = point@(1,', '                2)', 'end type',
+        'e@ = enemy@(1, 2)', 'type = 3', 'println type and 1']);
+  CheckEqInt('one type, and a variable of that name', 1, Count);
+  CheckEq('its row', 'type enemy (x, y, speed = 2, name$ = "bat", pos@ = point@(1, 2))',
+          OutlineRowText(F[0]));
+  CheckEq('its fields', 'x, y, speed, name$, pos@', F[0].Names);
+  CheckEqInt('  and its end', 7, F[0].EndLine);
+  CheckEqInt('the maker is what a call names', 0, FindOutlineFunc(F, 'enemy@', 2));
+  CheckEq('  and the balloon too', 'enemy@(x, [y], speed = 2, name$ = "bat", pos@ = point@(1, 2))',
+          FuncSignature(F[0], 1));
+  Check('a field is no variable', not IsParamOrLocal(F[0], 'x'));
+  Scan(['type point x, y end type', 'type t : a : b : endtype']);
+  CheckEqInt('a type on one line', 2, F[0].ParamCount);
+  CheckEqInt('  and one with colons', 2, F[1].ParamCount);
+  Scan(['type half', '  x', 'function f(a)', 'end function']);
+  CheckEqInt('a type nobody closed ends at a routine', 2, Count);
+  CheckEqInt('  which is whole', 4, F[1].EndLine);
+  CheckEqInt('  and the type is only its line', -1, FuncAtLine(ScanOutlineText('type t'#10'x'), 2));
+  Scan(['type t', '  function, next', '  repeat = 2', 'end type', 'function f()', 'end function']);
+  CheckEqInt('fields with the names of block words', 2, Count);
+  CheckEq('  are fields', 'function, next, repeat', F[0].Names);
+
+  { --- half typed ------------------------------------------------------------- }
+  Scan(['function f(a, ', '  println a', 'end function', 'function g(b)', 'end function']);
+  CheckEqInt('a list nobody closed is let go at the next statement', 2, Count);
+  CheckEqInt('  with a count nobody knows', -1, F[0].ParamCount);
+  CheckEqInt('  and the one below is whole', 1, F[1].ParamCount);
+  CheckEqInt('  and so is where it ends', 3, F[0].EndLine);
+
+  { --- includes ---------------------------------------------------------------- }
+  L := TStringList.Create;
+  try
+    L.Text := 'include "lib/a.bas"'#10'include = 3'#10'x = 1 : INCLUDE "b\\c.bas" '' why'#10 +
+              'println "include"'#10'include "half'#10'if x then include "no.bas"'#10 +
+              'type t'#10'include'#10'end type'#10'include "d.bas"';
+    Inc := ScanIncludes(L);
+  finally
+    L.Free;
+  end;
+  CheckEqInt('three of them', 3, Length(Inc));
+  SetLength(Inc, 3);
+  CheckEq('the first', 'lib/a.bas', Inc[0].Name);
+  CheckEq('one after a colon, its backslash read', 'b\c.bas', Inc[1].Name);
+  CheckEqInt('  on its line', 3, Inc[1].Line);
+  CheckEq('and one after a type', 'd.bas', Inc[2].Name);
+end;
+
 procedure TestOutline;
 var
   Funcs: TOutlineFuncs;
@@ -1437,12 +1590,14 @@ begin
   Check('and a name that is neither is neither',
         not IsParamOrLocal(Funcs[0], 'other'));
   Check('nor is the function own name', not IsParamOrLocal(Funcs[0], 'g'));
-  { `local` is read only as the token after the closing parenthesis, so a
-    `local i` on a line of its own is a compile error and not a declaration. }
+  { The header goes on in the lines below, since 2026-12-30. Until then this was a
+    compile error, and this check said it declared nothing. }
   Funcs := ScanOutlineText('function k()' + LE + '  local i' + LE +
                            'endfunction' + LE);
-  CheckEq('a local on a line of its own is not a declaration', '',
+  CheckEq('a local on a line of its own is a declaration', 'i',
           Funcs[0].Locals);
+
+  TestNewHeaders;
 
   { --- the corners that only happen while typing ---------------------------- }
   Funcs := ScanOutlineText('function half' + LE);
@@ -2328,6 +2483,65 @@ end;
 
 { ----------------------------------------------------------- where a block -- }
 
+{ The blocks and the line breaks of 2026-12-28: what a line leaves for the next. }
+procedure TestNewFolds;
+
+  { The events of every line, `1+type 4-type`. }
+  function Folds(const ALines: array of String): String;
+  var
+    I, J: Integer;
+    State: TWalkState;
+    Ev: TFoldEvents;
+  begin
+    Result := '';
+    State := Default(TWalkState);
+    for I := 0 to High(ALines) do
+    begin
+      Ev := ScanFoldLine(ALines[I], State);
+      for J := 0 to High(Ev) do
+      begin
+        if Result <> '' then
+          Result := Result + ' ';
+        Result := Result + IntToStr(I + 1);
+        if Ev[J].Kind = feOpen then
+          Result := Result + '+'
+        else
+          Result := Result + '-';
+        Result := Result + BlockName(Ev[J].Block);
+      end;
+    end;
+  end;
+
+begin
+  CheckEq('a sub', '1+sub 3-sub', Folds(['sub f(a)', 'println a', 'end sub']));
+  CheckEq('  in one word', '1+sub 2-sub', Folds(['sub f()', 'endsub']));
+  CheckEq('  and a variable of that name', '', Folds(['sub = 1', 'sub:', 'println sub']));
+  CheckEq('a type', '1+type 3-type', Folds(['type enemy', 'x, y', 'end type']));
+  CheckEq('  whose fields are not statements', '1+type 4-type',
+          Folds(['type t', 'repeat = 2', 'next, for', 'end type']));
+  CheckEq('  and a variable of that name', '', Folds(['type = 1', 'println type', 'type and x']));
+  CheckEq('a for each', '1+for 2-for', Folds(['for each x in c@', 'next']));
+  CheckEq('a field is not a word', '1+for 3-for', Folds(['for i = 1 to 2', 'n@ = n@.next', 'next']));
+  CheckEq('  nor when it is assigned', '1+while 3-while',
+          Folds(['while x', 'n@.wend = n@.if', 'end while']));
+  CheckEq('resume next is no end of a loop', '1+for 4-for',
+          Folds(['for i = 1 to 2', 'on error goto h', 'h: resume next', 'next']));
+  CheckEq('a line inside a call begins no statement', '1+for 4-for',
+          Folds(['for i = 1 to 2', 'println f(a,', 'next)', 'next']));
+  CheckEq('an if whose then is some lines below', '3+if 5-if',
+          Folds(['if f(a,', '     b,', '     c) then', 'x = 1', 'end if']));
+  CheckEq('  and one that does something there', '',
+          Folds(['if f(a,', '     b) then println 1', 'x = 2']));
+  CheckEq('a header of many lines', '1+function 5-function',
+          Folds(['function f(a,', 'b)', 'local c', 'return c', 'end function']));
+  CheckEq('a bracket nobody closed is let go', '1+function 4-function 5+sub 6-sub',
+          Folds(['function f()', 'x = g(1,', 'println x', 'end function', 'sub h()', 'end sub']));
+  CheckEq('  but not for an operator', '1+while 4-while',
+          Folds(['while f(a', 'and b', 'or next)', 'wend']));
+  CheckEq('a type nobody closed too', '1+type 3+function 4-function',
+          Folds(['type t', 'x', 'function f()', 'end function']));
+end;
+
 procedure TestFold;
 var
   Ev: TFoldEvents;
@@ -2455,6 +2669,8 @@ begin
           Folds('if x > 0 then function f()'));
   CheckEq('an empty line does nothing', '', Folds(''));
   CheckEq('and so does whitespace', '', Folds('    '));
+
+  TestNewFolds;
 
   { --- the columns, which is what a fold node hangs on --------------------- }
   Ev := ScanFoldLine('  for i = 1 to 3');
@@ -2620,6 +2836,32 @@ begin
     CheckEqInt('nor does an endselect with no select', 1, EndLevel(2));
     CheckEqInt('and the endfunction still closes it', 0, EndLevel(3));
     CheckEqInt('leaving the file flat', 0, EndLevel(4));
+
+    { --- WHAT A LINE LEAVES FOR THE NEXT ONE, kept by SynEdit ---------------- }
+    L.Text :=
+      'for i = 1 to 2'      + LineEnding +   { 0 }
+      '  println f(i,'      + LineEnding +   { 1 }
+      '  next)'             + LineEnding +   { 2 a variable }
+      'next'                + LineEnding +   { 3 }
+      'type t'              + LineEnding +   { 4 }
+      '  repeat = 1'        + LineEnding +   { 5 a field }
+      'end type'            + LineEnding;    { 6 }
+    Hl.ScanAllRanges;
+    CheckEqInt('a next inside a call closes nothing', 1, EndLevel(2));
+    CheckEqInt('and the one below does', 0, EndLevel(3));
+    CheckEqInt('a type opens one', 1, EndLevel(4));
+    CheckEqInt('  and its field none', 1, EndLevel(5));
+    CheckEqInt('  and it closes', 0, EndLevel(6));
+    { AND AN EDIT REACHES THE LINES BELOW IT. The fold stack of line 1 is the same
+      before and after; only the bracket moved, so a rescan that compared the stack
+      alone would stop there and leave line 2 as it was. }
+    L[1] := '  println f(i)';
+    L[2] := '  next';
+    Hl.ScanRanges;
+    CheckEqInt('closing the bracket makes the next a next', 0, EndLevel(2));
+    L[1] := '  println f(i,';
+    Hl.ScanRanges;
+    CheckEqInt('and opening it again makes it a variable', 1, EndLevel(2));
 
     Hl.DetachFromLines(L);
   finally
@@ -2851,7 +3093,7 @@ begin
   Group('uphosphorlang: one table answering for every word in it');
 
   Words := PhosphorKeywords;
-  CheckEqInt('the keyword table is not empty', 53, Length(Words));
+  CheckEqInt('the keyword table is not empty', 60, Length(Words));
   { THE NAME IS BUILT AFTER THE CALL, not around it. Reading FirstBad inside the
     argument list would read it before AllAre had run and name whatever the
     PREVIOUS table failed on -- a message that points at the wrong word is worse
@@ -2876,10 +3118,9 @@ begin
     output is the warning -- and this assertion is what turns a silent change of
     mind into a red test. }
   Words := PhosphorBuiltins(ptCore);
-  { 551 = Phosphor main's 547 engine registrations (539 at 0.1.0, plus the
-    crypto library's 8) plus the four compiler
-    special forms (eof input$ loc lof); 540 before 2026-10-10. }
-  CheckEqInt('the core table is not empty', 551, Length(Words));
+  { 576 = Phosphor main's 572 engine registrations on 2026-12-30 plus the four
+    compiler special forms (eof input$ loc lof); 551 on 2026-10-10. }
+  CheckEqInt('the core table is not empty', 576, Length(Words));
   Ok := AllAre(Words, pwkBuiltinCore, 'error');
   Check('every core built-in classifies as one, except the overlap' + Since, Ok);
   Check('`error` is in the core table', PhosphorClassify('error', Kind));
@@ -2889,14 +3130,20 @@ begin
   Check('  and IS a keyword', IsPhosphorKeyword('error'));
 
   Words := PhosphorBuiltins(ptPackage);
-  CheckEqInt('the package table is not empty', 182, Length(Words));   // + http_clientcert
+  CheckEqInt('the package table is not empty', 308, Length(Words));   // games, sound and the web
   Ok := AllAre(Words, pwkBuiltinPackage, '');
   Check('every package built-in classifies as one' + Since, Ok);
 
   Words := PhosphorBuiltins(ptGui);
-  CheckEqInt('the gui table is not empty', 439, Length(Words));   // + the grid's 6, the control's 2, modal forms' 5
-  Ok := AllAre(Words, pwkBuiltinGui, '');
-  Check('every gui built-in classifies as one' + Since, Ok);
+  CheckEqInt('the gui table is not empty', 460, Length(Words));   // charts, bitmaps, the taskbar
+  { THE SECOND OVERLAP. `sprite@` from a file is the game package's, and from a bitmap
+    the desktop's: one name, two sets of arguments. The lower tier wins, so completion
+    offers it wherever either is. }
+  Ok := AllAre(Words, pwkBuiltinGui, 'sprite@');
+  Check('every gui built-in classifies as one, except the overlap' + Since, Ok);
+  Check('`sprite@` is a package name first',
+    PhosphorBuiltinTier('sprite@', Tier) and (Tier = ptPackage));
+  CheckEqInt('  and has both signatures', 2, Length(PhosphorSignatures('sprite@')));
 
   { AND THE TIER STILL COMES BACK, because PhosphorBuiltinTier is what the
     completion list cuts on and a tier that shifted would recommend a program
@@ -2934,8 +3181,8 @@ begin
   I := 0;
   for Tier := Low(TPhosphorTier) to High(TPhosphorTier) do
     Inc(I, Length(PhosphorBuiltins(Tier)));
-  CheckEqInt('and 1232 words were checked, not a sample',
-    1232, I + Length(PhosphorKeywords) + Length(PhosphorOperatorWords) +
+  CheckEqInt('and 1411 words were checked, not a sample',
+    1411, I + Length(PhosphorKeywords) + Length(PhosphorOperatorWords) +
     Length(PhosphorLiteralWords));
 end;
 

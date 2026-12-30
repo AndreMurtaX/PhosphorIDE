@@ -143,6 +143,30 @@ unit uphosphorfold;
   it. A harness answers "did the answers move"; it does not answer "are the
   inputs the ones that would move them". Generate the shapes, not the tokens.
 
+  AND ONE LINE STOPPED BEING ENOUGH ON 2026-12-28, when Phosphor began to read a
+  line break inside `( )` and `[ ]` as a space
+  (engine/PhosphorLexer.pas#TLexer.JoinBracketedLines), and to have blocks whose
+  inside is not made of statements. So a line begins with what the one before it
+  left, TWalkState, and every caller that walks a buffer carries it:
+
+  7. DEPTH. A line that begins inside a bracket does not begin a statement, so the
+     `next` of `f(a,` / `next)` closes nothing. An `if` may wait for a `then` that
+     is some lines below.
+  8. AND A BRACKET NOBODY CLOSED IS LET GO. The compiler takes the rest of the file
+     with it, which is right for an error message and wrong for somebody who has
+     just typed `(`: every fold below would go, and come back with the `)`. Two
+     names side by side are no expression in this language, unless one of them is
+     `and`, `or`, `mod` or `not`; so a line that begins with two is a statement,
+     and the bracket above it was a mistake. That is only ever asked of a program
+     the compiler refuses.
+  9. `type NAME` opens at PROGRAM LEVEL only, and what follows it are fields and
+     not statements: `repeat = 2` in there is a field called repeat. By the same
+     reasoning as rule 8, a line of two names ends it.
+ 10. `sub` is a word only before a name: `sub = 1` is a variable and `sub:` a label
+     (engine/PhosphorCompiler.pas#TPhosphorCompiler.ParseStatementBody).
+ 11. WHAT FOLLOWS A DOT IS A FIELD. `n@.next = 0` closes no `for`. The walk gives it
+     back with its dot, `.next`, so that no consumer can take it for a word.
+
   WHAT IS DELIBERATELY NOT DECIDED HERE. `select`'s ARMS are not folded: `case`
   is a legal assignment target wherever a select is not the innermost block, so
   an arm divider would need the fold stack, which lives in the caller. And
@@ -160,7 +184,7 @@ uses
   Classes, SysUtils;
 
 type
-  { The seven kinds, plus none. The roadmap names five; `do while ... loop` and
+  { The nine kinds, plus none. The roadmap names five; `do while ... loop` and
     `repeat ... until` are blocks too, both measured. }
   TPhosphorBlock = (
     pbIf,         // if <cond> then <end of line> ... endif / end if
@@ -170,6 +194,8 @@ type
     pbRepeat,     // repeat ... until
     pbSelect,     // select case ... endselect / end select
     pbFunction,   // function ... endfunction / end function
+    pbSub,        // sub ... endsub / end sub
+    pbType,       // type NAME ... endtype / end type
     { LAST, AND NOT FIRST, which is a fact about SynEdit rather than about
       Phosphor. A fold highlighter's configurable block types must occupy the
       ordinals 0..FoldConfigCount-1 (synedithighlighterfoldbase.pas:2014-2022),
@@ -191,6 +217,18 @@ type
     Len: Integer;
   end;
   TFoldEvents = array of TFoldEvent;
+
+type
+  { What a line leaves for the next one. All zeros is the start of a file. }
+  TWalkState = record
+    Depth: Integer;       // brackets still open
+    IfWaits: Boolean;     // an `if` whose `then` has not come yet
+    InType: Boolean;      // between `type NAME` and its endtype
+  end;
+
+const
+  { More open brackets than this are all the same to whoever packs the state. }
+  MaxWalkDepth = 1000;
 
 type
   TWalkToken = (wtNone, wtWord, wtNumber, wtString, wtSymbol);
@@ -224,10 +262,29 @@ type
     NextStatement: Boolean;
     NextProgramLevel: Boolean;
     NextLabelOk: Boolean;
+    { The line above it left a bracket open, or a type. After WalkLine has let go
+      of the ones rules 8 and 9 let go of. }
+    InType: Boolean;
   end;
 
-{ Start a line. Nothing is read until WalkNext. }
+{ Start a line. Nothing is read until WalkNext. The first form is a line with
+  nothing above it. }
 procedure WalkLine(out AWalk: TLineWalk; const ALine: String);
+procedure WalkLine(out AWalk: TLineWalk; const ALine: String;
+  const AState: TWalkState);
+
+{ Is the word just returned a `sub`, `function` or `type` that begins one? Rules
+  9 and 10: the word at a statement position and, for `sub` and `type`, a name
+  after it. A `function` with no name yet is one all the same. }
+function WalkAtRoutine(const AWalk: TLineWalk): Boolean;
+function WalkAtType(const AWalk: TLineWalk): Boolean;
+
+{ The name that follows the word just returned, folded, or ''. }
+function WalkNameFollows(const AWalk: TLineWalk): String;
+
+{ What the line leaves for the next one, asked when WalkNext has answered False.
+  IfWaits is ScanFoldLine's own and stays False here. }
+function WalkEnd(const AWalk: TLineWalk): TWalkState;
 
 { The next token, or False at the end of the line -- which a comment also is,
   because `'` and `rem` run to the end of it and there is nothing after them a
@@ -250,12 +307,18 @@ function WalkTakeIdent(var AWalk: TLineWalk; out ACol: Integer): String;
   the line early. }
 function WalkTakeParens(var AWalk: TLineWalk; out ACount: Integer): String;
 
+{ `and`, `or`, `mod` and `not`: the words that stand between two values. }
+function IsWordOperator(const AWord: String): Boolean;
+
 { What this line does to the block structure, in the order it does it.
 
   ONE LINE IS ENOUGH STATE for the decisions, which is a property of the
   language and not a simplification -- see rule 1 in the header. The caller
-  keeps the stack across lines; this answers only what this line contributes. }
+  keeps the stack across lines; this answers only what this line contributes.
+
+  Since 2026-12-28 there is also AState, in and out: see rules 7 to 9. }
 function ScanFoldLine(const ALine: String): TFoldEvents;
+function ScanFoldLine(const ALine: String; var AState: TWalkState): TFoldEvents;
 
 { THE SAME, WITHOUT RULE 6 -- the pairs that open and close on one line are still
   in it.
@@ -267,6 +330,7 @@ function ScanFoldLine(const ALine: String): TFoldEvents;
   between two lines. So the rule is applied in ONE place, by ScanFoldLine, over
   what this returns. }
 function ScanFoldLineRaw(const ALine: String): TFoldEvents;
+function ScanFoldLineRaw(const ALine: String; var AState: TWalkState): TFoldEvents;
 
 { Which block this word opens, or pbNone. `if` is answered here for the tables'
   sake; ScanFoldLine is what decides whether a particular `if` really opens. }
@@ -347,6 +411,10 @@ begin
     Result := pbSelect
   else if AWord = 'function' then
     Result := pbFunction
+  else if AWord = 'sub' then
+    Result := pbSub
+  else if AWord = 'type' then
+    Result := pbType
   else
     Result := pbNone;
 end;
@@ -369,6 +437,10 @@ begin
     Result := pbSelect
   else if AWord = 'endfunction' then
     Result := pbFunction
+  else if AWord = 'endsub' then
+    Result := pbSub
+  else if AWord = 'endtype' then
+    Result := pbType
   else
     Result := pbNone;
 end;
@@ -376,8 +448,9 @@ end;
 function MergedWithEnd(const AWord: String): String;
 begin
   { engine/PhosphorLexer.pas#TLexer.MergeCompoundKeywords merges exactly these
-    four. `else if` into `elseif` is the fifth and is handled in ScanFoldLine,
-    because it is a divider rather than a terminator. }
+    six, and tools/gen-keywords.py --check compares this list with that one.
+    `else if` into `elseif` is the seventh and is handled in WalkNext, because it
+    is a divider rather than a terminator. }
   if AWord = 'if' then
     Result := 'endif'
   else if AWord = 'while' then
@@ -386,6 +459,10 @@ begin
     Result := 'endselect'
   else if AWord = 'function' then
     Result := 'endfunction'
+  else if AWord = 'sub' then
+    Result := 'endsub'
+  else if AWord = 'type' then
+    Result := 'endtype'
   else
     Result := '';
 end;
@@ -400,6 +477,8 @@ begin
     pbRepeat: Result := 'repeat';
     pbSelect: Result := 'select';
     pbFunction: Result := 'function';
+    pbSub: Result := 'sub';
+    pbType: Result := 'type';
   else
     Result := '';
   end;
@@ -522,12 +601,112 @@ begin
     ACount := 0;
 end;
 
+{ The next word after AAt on this line, folded, or '' when what is there is not
+  a name. AAt is left past it. }
+function WordAfter(const ALine: String; var AAt: Integer): String;
+var
+  Start, Len: Integer;
+begin
+  Result := '';
+  Len := Length(ALine);
+  while (AAt <= Len) and (ALine[AAt] in Space) do
+    Inc(AAt);
+  if (AAt > Len) or not (ALine[AAt] in IdentStart) then
+    Exit;
+  Start := AAt;
+  while (AAt <= Len) and (ALine[AAt] in IdentChar) do
+    Inc(AAt);
+  if (AAt <= Len) and (ALine[AAt] in SuffixChar) then
+    Inc(AAt);
+  Result := LowerCase(Copy(ALine, Start, AAt - Start));
+end;
+
+function IsWordOperator(const AWord: String): Boolean;
+begin
+  Result := (AWord = 'and') or (AWord = 'or') or (AWord = 'mod') or
+            (AWord = 'not');
+end;
+
+{ Rule 8: two names side by side, neither an operator, begin a statement. }
+function BeginsWithTwoNames(const ALine: String): Boolean;
+var
+  At: Integer;
+  First, Second: String;
+begin
+  At := 1;
+  First := WordAfter(ALine, At);
+  if (First = '') or (First = 'rem') or IsWordOperator(First) then
+    Exit(False);
+  Second := WordAfter(ALine, At);
+  Result := (Second <> '') and (Second <> 'rem') and not IsWordOperator(Second);
+end;
+
+function WalkNameFollows(const AWalk: TLineWalk): String;
+var
+  At: Integer;
+begin
+  At := AWalk.At;
+  Result := WordAfter(AWalk.Line, At);
+  if Result = 'rem' then
+    Result := '';
+end;
+
+function WalkAtRoutine(const AWalk: TLineWalk): Boolean;
+begin
+  Result := (AWalk.Token = wtWord) and AWalk.AtStatement and
+            (AWalk.Depth = 0) and (not AWalk.InType) and
+            ((AWalk.Word = 'function') or
+             ((AWalk.Word = 'sub') and (WalkNameFollows(AWalk) <> '')));
+end;
+
+function WalkEnd(const AWalk: TLineWalk): TWalkState;
+begin
+  Result.Depth := AWalk.Depth;
+  if Result.Depth > MaxWalkDepth then
+    Result.Depth := MaxWalkDepth;
+  Result.IfWaits := False;
+  Result.InType := AWalk.InType;
+end;
+
+function WalkAtType(const AWalk: TLineWalk): Boolean;
+var
+  Name: String;
+begin
+  Result := False;
+  if (AWalk.Token <> wtWord) or (AWalk.Word <> 'type') or AWalk.InType or
+     (AWalk.Depth > 0) or not (AWalk.AtStatement and AWalk.AtProgramLevel) then
+    Exit;
+  Name := WalkNameFollows(AWalk);
+  Result := (Name <> '') and (Name <> 'and') and (Name <> 'or');
+end;
+
 procedure WalkLine(out AWalk: TLineWalk; const ALine: String);
+begin
+  WalkLine(AWalk, ALine, Default(TWalkState));
+end;
+
+procedure WalkLine(out AWalk: TLineWalk; const ALine: String;
+  const AState: TWalkState);
+var
+  At: Integer;
+  Two: Boolean;
 begin
   AWalk.Line := ALine;
   AWalk.Len := Length(ALine);
   AWalk.At := 1;
-  AWalk.Depth := 0;
+  AWalk.Depth := AState.Depth;
+  AWalk.InType := AState.InType;
+  if (AWalk.Depth > 0) or AWalk.InType then
+  begin
+    Two := BeginsWithTwoNames(ALine);
+    if Two then
+      AWalk.Depth := 0;
+    { `end type` is two names, and it is how a type should end. }
+    At := 1;
+    if Two and AWalk.InType and
+       not ((WordAfter(ALine, At) = 'end') and (WordAfter(ALine, At) = 'type')) then
+      AWalk.InType := False;
+  end;
   AWalk.Token := wtNone;
   AWalk.Word := '';
   AWalk.Col := 0;
@@ -539,9 +718,9 @@ begin
     needs its two words adjacent in the TOKEN stream, and an end-of-line token
     is between them, so an `end` at the end of one line and an `if` at the start
     of the next are two separate nothings. }
-  AWalk.NextStatement := True;
-  AWalk.NextProgramLevel := True;
-  AWalk.NextLabelOk := True;
+  AWalk.NextStatement := AWalk.Depth = 0;
+  AWalk.NextProgramLevel := AWalk.NextStatement;
+  AWalk.NextLabelOk := AWalk.NextStatement;
 end;
 
 { Hand back a word as the current token and work out where the next one stands. }
@@ -598,6 +777,12 @@ begin
   begin
     W := LowerCase(WalkTakeIdent(AWalk, Col));
     Size := AWalk.At - Col;
+    { Rule 11. The dot of a field has no space around it. }
+    if (Col > 1) and (AWalk.Line[Col - 1] = '.') then
+    begin
+      WalkEmitWord(AWalk, '.' + W, Col, Size, False);
+      Exit(True);
+    end;
     if W = 'rem' then
       Exit;
 
@@ -724,10 +909,18 @@ end;
 
 function ScanFoldLineRaw(const ALine: String): TFoldEvents;
 var
+  State: TWalkState;
+begin
+  State := Default(TWalkState);
+  Result := ScanFoldLineRaw(ALine, State);
+end;
+
+function ScanFoldLineRaw(const ALine: String; var AState: TWalkState): TFoldEvents;
+var
   W: TLineWalk;
   N: Integer;
   IfCol, IfLen: Integer;
-  IfSeen, ThenSeen: Boolean;
+  IfSeen, ThenSeen, Resumes: Boolean;
   Blk: TPhosphorBlock;
 
   procedure Emit(AKind: TFoldEventKind; ABlock: TPhosphorBlock;
@@ -758,18 +951,39 @@ begin
   ThenSeen := False;
   IfCol := 0;
   IfLen := 0;
+  Resumes := False;
 
-  WalkLine(W, ALine);
+  WalkLine(W, ALine, AState);
+  { The `if` of a line above. IfCol stays 0, and the `then` stands for it. }
+  if AState.IfWaits and (W.Depth > 0) then
+    IfSeen := True;
   while WalkNext(W) do
   begin
-    if W.Token <> wtWord then
+    { INSIDE A TYPE THERE ARE FIELDS, and one word that matters -- rule 9. }
+    if W.InType then
     begin
-      CancelPendingIf;
+      if (W.Token = wtWord) and (W.Word = 'endtype') and (W.Depth = 0) then
+      begin
+        Emit(feClose, pbType, W.Col, W.Size);
+        W.InType := False;
+      end;
       Continue;
     end;
 
-    { A TERMINATOR ANYWHERE -- rule 3a. }
+    if W.Token <> wtWord then
+    begin
+      CancelPendingIf;
+      Resumes := False;
+      Continue;
+    end;
+
+    { A TERMINATOR ANYWHERE -- rule 3a. But the `next` of `resume next` is the next
+      statement, and no loop's: in an error handler written inside a `for` it
+      closed that one. }
     Blk := BlockClosedBy(W.Word);
+    if Resumes and (Blk = pbFor) then
+      Blk := pbNone;
+    Resumes := W.Word = 'resume';
     if (Blk <> pbNone) and (W.Depth = 0) then
     begin
       Emit(feClose, Blk, W.Col, W.Size);
@@ -781,6 +995,11 @@ begin
     if IfSeen and (not ThenSeen) and (W.Word = 'then') then
     begin
       ThenSeen := True;
+      if IfCol = 0 then
+      begin
+        IfCol := W.Col;
+        IfLen := W.Size;
+      end;
       Continue;
     end;
     CancelPendingIf;
@@ -788,6 +1007,13 @@ begin
     if W.AtStatement then
     begin
       Blk := BlockOpenedBy(W.Word);
+      if (Blk = pbSub) and not WalkAtRoutine(W) then
+        Blk := pbNone;
+      if Blk = pbType then
+        if WalkAtType(W) then
+          W.InType := True
+        else
+          Blk := pbNone;
       if Blk = pbIf then
       begin
         { Held back until the end of the line -- rule 5. }
@@ -805,15 +1031,25 @@ begin
   if IfSeen and ThenSeen then
     Emit(feOpen, pbIf, IfCol, IfLen);
 
+  AState := WalkEnd(W);
+  AState.IfWaits := IfSeen and (not ThenSeen) and (W.Depth > 0);
 end;
 
 function ScanFoldLine(const ALine: String): TFoldEvents;
+var
+  State: TWalkState;
+begin
+  State := Default(TWalkState);
+  Result := ScanFoldLine(ALine, State);
+end;
+
+function ScanFoldLine(const ALine: String; var AState: TWalkState): TFoldEvents;
 var
   I, J, N: Integer;
   Keep: array of Boolean;
   Stack: array of Integer;
 begin
-  Result := ScanFoldLineRaw(ALine);
+  Result := ScanFoldLineRaw(ALine, AState);
 
   { --- rule 6: a block that opened and closed here folds nothing ----------- }
   if Length(Result) < 2 then
@@ -865,7 +1101,9 @@ var
   Stack: array of Integer;
   Ev: TFoldEvents;
   L, I, J, N, Here: Integer;
+  State: TWalkState;
 begin
+  State := Default(TWalkState);
   Result := Default(TBlockMatch);
   Result.Kind := bmNone;
   Result.Block := pbNone;
@@ -880,7 +1118,7 @@ begin
   Nodes := nil;
   for L := 1 to ALines.Count do
   begin
-    Ev := ScanFoldLineRaw(ALines[L - 1]);
+    Ev := ScanFoldLineRaw(ALines[L - 1], State);
     for I := 0 to High(Ev) do
     begin
       N := Length(Nodes);

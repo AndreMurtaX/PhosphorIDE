@@ -41,20 +41,24 @@ arity for a name that has nine is worse than showing none. Those names are
 therefore recorded with NO signature at all, and the unit says absent rather than
 empty.
 
-The counts are asserted, not assumed: engine 534, packages 181, gui 426, and
-1136 names carrying 1226 signatures between them. If a Phosphor release moves
-any of them, this script fails and a human decides what the new numbers are
+The counts are asserted, not assumed: see EXPECTED below. If a Phosphor release
+moves any of them, this script fails and a human decides what the new numbers are
 before the unit changes.
+
+THE WORDS THAT ARE IN NO REGISTRY ARE CHECKED TOO, since 2026-12-30. The keywords
+used to be compared with the compiler by hand, and `sub`, `type`, `for each` and
+`include` landed over there without anything turning red here. check_compiler_words
+reads the compiler's reserved words and the lexer's table of compound words.
 """
 
 import os
 import re
 import sys
 
-EXPECTED = {'core': 547, 'package': 182, 'gui': 439}
+EXPECTED = {'core': 572, 'package': 308, 'gui': 460}
 # Names carrying at least one extractable signature, and (name, signature) pairs.
-EXPECTED_SIG_NAMES = 1163
-EXPECTED_SIG_PAIRS = 1257
+EXPECTED_SIG_NAMES = 1334
+EXPECTED_SIG_PAIRS = 1495
 
 TIER_DIRS = [
     ('core', 'engine/libs'),
@@ -171,9 +175,9 @@ def collect(phosphor_root):
 # Phosphor's lexer has no keyword table at all -- it emits every one of these as
 # a plain identifier and the PARSER decides, from position, whether the word is
 # a keyword (engine/PhosphorLexer.pas#TLexer.Tokenize). So there is nothing to
-# extract: the authority is TPhosphorCompiler.IsReservedWord, and these lists
-# are checked against it by hand when Phosphor changes. `rem` and `mod` are the
-# only two words the lexer itself owns.
+# extract: the authority is TPhosphorCompiler.IsReservedWord, and
+# check_compiler_words compares these lists with it. `rem` and `mod` are the only
+# two words the lexer itself owns.
 # ---------------------------------------------------------------------------
 
 # Everything IsReservedWord holds
@@ -181,13 +185,16 @@ def collect(phosphor_root):
 # word-operators and literals below, plus the words deliberately left OUT of that
 # list so they stay usable as label names but which are still keywords in context:
 # as, output, append, binary (inside OPEN), using (after PRINT), error (in ON
-# ERROR), call (in ON ERROR CALL).
+# ERROR), call (in ON ERROR CALL) -- and the words that are one only in their place:
+# sub and type before a name, endsub and endtype, each after `for`, in after
+# `for each x`, include before a string. usynphosphor asks for the place before it
+# colours one of those, because `type` and `in` are names people give to variables.
 KEYWORDS = """
     append as binary break breakpoint call case close const continue data dim do
-    else elseif end endfunction endif endselect endwhile error for function gosub
-    goto if input let line local loop next on open output print println read
-    repeat restore resume return seek select step swap then to trace until using
-    wend while
+    each else elseif end endfunction endif endselect endsub endtype endwhile error
+    for function gosub goto if in include input let line local loop next on open
+    output print println read repeat restore resume return seek select step sub
+    swap then to trace type until using wend while
 """.split()
 
 # Word operators. `mod` is special: the lexer turns it into an operator token,
@@ -199,6 +206,52 @@ OPERATORS = 'and mod not or'.split()
 # (PhosphorCompiler.pas#TPhosphorCompiler.ParsePrimary). `null` is a keyword ONLY
 # inside a JSON literal (PhosphorCompiler.pas#TPhosphorCompiler.ParseJsonLiteral).
 LITERALS = 'false null true'.split()
+
+# In KEYWORDS and not in IsReservedWord: the words that are one only in context.
+CONTEXTUAL = '''append as binary call each endsub endtype error in include output
+    sub type using'''.split()
+
+
+def check_compiler_words(phosphor_root):
+    """Exit when the compiler's words are not the ones this repository knows.
+
+    Two tables: the reserved words, and the pairs the lexer makes one word of
+    (`end sub`), which uphosphorfold.MergedWithEnd mirrors by hand."""
+    def read(*parts):
+        with open(os.path.join(*parts), 'r', encoding='utf-8',
+                  errors='replace') as fh:
+            return fh.read()
+
+    def body(src, header):
+        start = src.find(header)
+        if start < 0:
+            sys.exit('refusing to generate: %s is not where it was' % header)
+        text = src[start:src.index('\nend;', start)]
+        return re.sub(r'//[^\n]*', '', text)
+
+    compiler = read(phosphor_root, 'engine', 'PhosphorCompiler.pas')
+    theirs = set(QUOTED_RE.findall(
+        body(compiler, 'function TPhosphorCompiler.IsReservedWord')))
+    ours = (set(KEYWORDS) | set(OPERATORS) | set(LITERALS)) - set(CONTEXTUAL)
+    ours.discard('null')
+    if theirs != ours:
+        sys.exit('refusing to generate: the reserved words moved.\n'
+                 '  only in Phosphor: %s\n  only here: %s'
+                 % (sorted(theirs - ours), sorted(ours - theirs)))
+
+    lexer = read(phosphor_root, 'engine', 'PhosphorLexer.pas')
+    pairs = set(re.findall(r"'(\w+)'\s*:\s*merged\s*:=\s*'(\w+)'",
+                body(lexer, 'procedure TLexer.MergeCompoundKeywords')))
+    here = os.path.dirname(os.path.abspath(__file__))
+    fold = read(here, '..', 'src', 'core', 'uphosphorfold.pas')
+    fold = fold[fold.index('\nimplementation'):]
+    mirrored = set(re.findall(r"AWord = '(\w+)' then\s+Result := '(\w+)'",
+                   body(fold, 'function MergedWithEnd')))
+    if pairs != mirrored:
+        sys.exit('refusing to generate: the words that follow `end` moved.\n'
+                 '  Phosphor: %s\n  uphosphorfold.MergedWithEnd: %s'
+                 % (sorted(pairs), sorted(mirrored)))
+
 
 # Four names the compiler handles as special forms rather than registry lookups,
 # and which a user function may not shadow
@@ -672,6 +725,7 @@ def main(argv):
     root = os.path.abspath(argv[1])
     check_only = '--check' in argv[2:]
 
+    check_compiler_words(root)
     tiers, sigs = collect(root)
     for tier, expected in EXPECTED.items():
         actual = len(tiers[tier])
