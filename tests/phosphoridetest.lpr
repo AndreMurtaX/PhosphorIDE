@@ -590,7 +590,7 @@ end;
 
 procedure TestProgram;
 var
-  Root, Main, Owner: String;
+  Root, Main, Owner, S, Want: String;
   Files: TProgramFiles;
   L: TStringList;
   Tab: TOneTab;
@@ -718,6 +718,39 @@ begin
     CheckEqInt('two types may have it', 2, FindField(Files, L, 'z@', 16, 'x', F, D));
     CheckEqInt('or none', 0, FindField(Files, L, 'p@', 16, 'y', F, D));
 
+    { NO TYPE AT ALL: `High(nil) div 2` is 0 and not -1, and the editor fell with
+      an access violation on `e@.` typed before its type, until 2026-12-30. }
+    L.Text := 'a@ = dim@(3)'#10'println a@.x'#10;
+    Files := ScanProgram('', L, nil);
+    CheckEq('with no type there is no field', '', FieldsFor(Files, L, 'a@', 2));
+    CheckEq('  nor for what has no name', '', FieldsFor(Files, L, '', 2));
+    CheckEqInt('  and none is found', 0, FindField(Files, L, 'a@', 2, 'x', F, D));
+
+    { What gives a variable a type that is not the one of its maker. }
+    for S in TStringArray.Create('swap e@, q@', 'let e@ = z@', 'e@ = z@',
+      'if K = 1 then let e@ = rd@()', 'if K = 1 then e@ = rd@()', 'q@.e@ = z@',
+      'function g() local e@ = mk@()', 'e@ = foe@(1, place@(1, 2)).pos@',
+      'e@ = foe@(1,', 'for each e@ in list@', 'q@ = 1 : swap q@, e@',
+      'local n, e@ = z@', 'e@ = foe@') do
+    begin
+      L.Text := 'type foe'#10'  hp'#10'end type'#10'type place'#10'  px'#10'end type'#10 +
+        'e@ = foe@(1)'#10 + S + #10;
+      Files := ScanProgram('', L, nil);
+      Want := 'hp,px';
+      if Pos('function', S) = 1 then
+        Want := 'hp';            // a local of its own
+      CheckEq(S, Want, FieldsFor(Files, L, 'e@', 7));
+    end;
+    for S in TStringArray.Create('println e@.hp', 'if e@ = q@ then stop',
+      'while e@ = q@', 'f(e@)', 'e@ = foe@(g(1), (2)) : x = 1',
+      'x = e@.hp', 'e@.hp = 3', '''swap e@, q@') do
+    begin
+      L.Text := 'type foe'#10'  hp'#10'end type'#10'type place'#10'  px'#10'end type'#10 +
+        'e@ = foe@(1)'#10 + S + #10;
+      Files := ScanProgram('', L, nil);
+      CheckEq(S, 'hp', FieldsFor(Files, L, 'e@', 7));
+    end;
+
     { --- the order the host reads in ---------------------------------------- }
     Put('one.bas', 'function pick()'#10'return 1'#10'end function'#10);
     Put('up.bas', 'include "one.bas"'#10'println pick()'#10 +
@@ -740,6 +773,15 @@ begin
     CheckEq('  the one the host gives it there',
       ExtractFilePath(Root + 'lib/back.bas') + '../top.bas', ShownPaths(Files)[1]);
 
+    { The host reads the program twice here, and `lib/b.bas` from the second time. }
+    Put('two.bas', 'include "lib/a.bas"'#10'include "lib/b.bas"'#10);
+    Put('lib/a.bas', 'include "../two.bas"'#10);
+    Put('lib/b.bas', 'x = 1'#10);
+    Files := ScanProgram(Root + 'two.bas', nil, nil);
+    CheckEqInt('a file is reached through a cycle', 3, Length(Files));
+    Want := ExtractFilePath(Root + 'lib/b.bas') + '../lib/b.bas';
+    CheckEq('  by the name it gets there', Want, Files[2].Shown);
+
     { --- a file that changed ------------------------------------------------ }
     Put('one.bas', 'function pack()'#10'return 1'#10'end function'#10);
     FileSetDateUTF8(Root + 'one.bas', DateTimeToFileDate(EncodeDate(2020, 1, 2)));
@@ -754,8 +796,14 @@ begin
       not OnAnotherComputer('\\srv\share\m.bas', '\\SRV\share\lib\a.bas'));
     Ticks := GetTickCount64;
     L.Text := 'include "\\\\192.0.2.1\\share\\a.bas"'#10;
-    CheckEqInt('so it is not looked for', 1, Length(ScanProgram(Main, L, nil)));
+    Files := ScanProgram(Main, L, nil);
+    CheckEqInt('so it is not looked for, and it is in the program', 2, Length(Files));
+    CheckEq('  under the name the host has', '\\192.0.2.1\share\a.bas', Files[1].Shown);
+    CheckEqInt('  with nothing known of it', 0, Length(Files[1].Funcs));
     Check('  and nobody waits', GetTickCount64 - Ticks < 1000);
+    {$ENDIF}
+    {$IFDEF WINDOWS}
+    Check('nor is a path written the long way', not OnAnotherComputer('C:\m.bas', '\\?\C:\a.bas'));
     {$ENDIF}
     Check('a folder of this one is not', not OnAnotherComputer(Main, Root + 'lib/a.bas'));
 

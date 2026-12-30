@@ -44,15 +44,23 @@ const
   MaxProgramFileSize = 4 * 1024 * 1024;
 
 type
+  { A line where a variable or a field that holds a handle may change. }
+  TSetLine = record
+    Line: Integer;
+    Text: String;
+  end;
+  TSetLines = array of TSetLine;
+
   TProgramFile = record
     Path: String;            // absolute
     Shown: String;           // as the host writes it
-    { Other ways the host may write it. The program included by its own library is
-      read again under the name it has there, and an error says that one. }
+    { Other ways the host may write it: the program included by its own library is
+      read again under the name it has there. }
     Also: array of String;
     Funcs: TOutlineFuncs;
     Incs: TIncludeLines;
     Targets: array of Integer;   // the file of each of Incs, or -1
+    Sets: TSetLines;
   end;
   { The program itself is first, and the rest are in the order they are read. }
   TProgramFiles = array of TProgramFile;
@@ -105,9 +113,10 @@ function FieldAtCaret(const ALine: String; AStart: Integer;
   Several makers give the fields of each. A local is looked for in its own routine,
   and any other variable outside the ones that have a name like it.
 
-  When it cannot be known the answer is every field of every type, which is longer
-  than it should be and never wrong: no maker found, a parameter, which is whatever
-  the caller sent, or a value that did not come from a maker. }
+  When it cannot be known the answer is every field of every type: no maker found, a
+  parameter, which is whatever the caller sent, a value that did not come from a
+  maker, a `swap`. It is longer than it should be, and leaves nothing out. What is not
+  seen is a program that includes the file on the screen and changes its variables. }
 function FieldsFor(const AFiles: TProgramFiles; ALines: TStrings;
   const AOwner: String; ALine: Integer): String;
 
@@ -131,6 +140,7 @@ type
     Stamp, Size: Int64;
     Funcs: TOutlineFuncs;
     Incs: TIncludeLines;
+    Sets: TSetLines;
   end;
 
 var
@@ -166,6 +176,9 @@ function OnAnotherComputer(const AFrom, APath: String): Boolean;
 var
   Drive: String;
 begin
+  { \\?\C:\a.bas is a file of this computer, written the long way. }
+  if (Copy(APath, 1, 4) = '\\?\') and (Copy(APath, 6, 1) = ':') then
+    Exit(OnAnotherComputer(AFrom, Copy(APath, 5, MaxInt)));
   Drive := ExtractFileDrive(ExpandFileNameUTF8(APath));
   if (AFrom <> '') and
      (CompareText(Drive, ExtractFileDrive(ExpandFileNameUTF8(AFrom))) = 0) then
@@ -202,9 +215,27 @@ begin
   Result := -1;
 end;
 
-{ What is in a file: of its tab when it has one, or of the disk. }
-function LookInto(const APath: String; AOpenText: TOpenTextFunc;
-  out AFuncs: TOutlineFuncs; out AIncs: TIncludeLines): Boolean;
+function ScanSets(ALines: TStrings): TSetLines;
+var
+  I, N: Integer;
+begin
+  Result := nil;
+  SetLength(Result, ALines.Count);
+  N := 0;
+  for I := 0 to ALines.Count - 1 do
+    if Pos('@', ALines[I]) > 0 then
+    begin
+      Result[N].Line := I + 1;
+      Result[N].Text := ALines[I];
+      Inc(N);
+    end;
+  SetLength(Result, N);
+end;
+
+{ What is in a file: of its tab when it has one, or of the disk, when ADisk. }
+function LookInto(const APath: String; AOpenText: TOpenTextFunc; ADisk: Boolean;
+  out AFuncs: TOutlineFuncs; out AIncs: TIncludeLines;
+  out ASets: TSetLines): Boolean;
 var
   Stamp, Size: Int64;
   I: Integer;
@@ -214,16 +245,18 @@ begin
   Result := False;
   AFuncs := nil;
   AIncs := nil;
+  ASets := nil;
   L := TStringList.Create;
   try
     if Assigned(AOpenText) and AOpenText(APath, L) then
     begin
       AFuncs := ScanOutline(L);
       AIncs := ScanIncludes(L);
+      ASets := ScanSets(L);
       Exit(True);
     end;
 
-    if not StampOf(APath, Stamp, Size) or (Size > MaxProgramFileSize) then
+    if not ADisk or not StampOf(APath, Stamp, Size) or (Size > MaxProgramFileSize) then
       Exit;
     I := High(Kept);
     while (I >= 0) and (Kept[I].Path <> APath) do
@@ -252,9 +285,11 @@ begin
       Kept[I].Size := Size;
       Kept[I].Funcs := ScanOutline(L);
       Kept[I].Incs := ScanIncludes(L);
+      Kept[I].Sets := ScanSets(L);
     end;
     AFuncs := Kept[I].Funcs;
     AIncs := Kept[I].Incs;
+    ASets := Kept[I].Sets;
     Result := True;
   finally
     L.Free;
@@ -264,13 +299,14 @@ end;
 function ScanProgram(const APath: String; ALines: TStrings;
   AOpenText: TOpenTextFunc): TProgramFiles;
 
+  procedure Follow(AIndex: Integer; const AFrom: String;
+    var AFiles: TProgramFiles; var AReread: Boolean); forward;
+
   function Add(const AShown, AFull: String; const AFuncs: TOutlineFuncs;
-    const AIncs: TIncludeLines; var AFiles: TProgramFiles): Integer;
+    const AIncs: TIncludeLines; const ASets: TSetLines; var AFiles: TProgramFiles;
+    var AReread: Boolean): Integer;
   var
-    I, K: Integer;
-    Shown, Path: String;
-    Funcs: TOutlineFuncs;
-    Incs: TIncludeLines;
+    I: Integer;
   begin
     Result := Length(AFiles);
     SetLength(AFiles, Result + 1);
@@ -278,32 +314,61 @@ function ScanProgram(const APath: String; ALines: TStrings;
     AFiles[Result].Path := AFull;
     AFiles[Result].Funcs := AFuncs;
     AFiles[Result].Incs := AIncs;
+    AFiles[Result].Sets := ASets;
     SetLength(AFiles[Result].Targets, Length(AIncs));
     for I := 0 to High(AIncs) do
       AFiles[Result].Targets[I] := -1;
+    Follow(Result, AShown, AFiles, AReread);
+  end;
 
-    for I := 0 to High(AIncs) do
+  { The includes of a file that the host has under the name AFrom. }
+  procedure Follow(AIndex: Integer; const AFrom: String;
+    var AFiles: TProgramFiles; var AReread: Boolean);
+  var
+    I, J, K: Integer;
+    Shown, Path: String;
+    Funcs: TOutlineFuncs;
+    Incs: TIncludeLines;
+    Sets: TSetLines;
+    Far, There: Boolean;
+  begin
+    for I := 0 to High(AFiles[AIndex].Incs) do
     begin
-      Shown := IncludedPath(AShown, AIncs[I].Name);
+      Shown := IncludedPath(AFrom, AFiles[AIndex].Incs[I].Name);
       if Shown = '' then
         Continue;
       Path := ExpandFileNameUTF8(Shown);
       K := FileInProgram(AFiles, Path);
       if K >= 0 then
       begin
-        AFiles[Result].Targets[I] := K;
-        if (K = 0) and (Shown <> AFiles[0].Shown) then
+        AFiles[AIndex].Targets[I] := K;
+        There := Shown = AFiles[K].Shown;
+        for J := 0 to High(AFiles[K].Also) do
+          There := There or (Shown = AFiles[K].Also[J]);
+        { Only the program is read twice; a library is passed over the second time. }
+        if (K = 0) and not There then
         begin
-          SetLength(AFiles[0].Also, Length(AFiles[0].Also) + 1);
-          AFiles[0].Also[High(AFiles[0].Also)] := Shown;
+          SetLength(AFiles[K].Also, Length(AFiles[K].Also) + 1);
+          AFiles[K].Also[High(AFiles[K].Also)] := Shown;
+        end;
+        { THE HOST READS THE PROGRAM ONCE MORE when a library of its own includes
+          it, and what it includes then has a name that goes through there. }
+        if (K = 0) and not AReread then
+        begin
+          AReread := True;
+          Follow(0, Shown, AFiles, AReread);
         end;
         Continue;
       end;
-      if (Length(AFiles) >= MaxProgramFiles) or OnAnotherComputer(APath, Path) or
-         not LookInto(Path, AOpenText, Funcs, Incs) then
+      if Length(AFiles) >= MaxProgramFiles then
         Continue;
-      K := Add(Shown, Path, Funcs, Incs, AFiles);
-      AFiles[Result].Targets[I] := K;
+      { A file of another computer is in the program all the same: its name is
+        what an error and a breakpoint need. }
+      Far := OnAnotherComputer(APath, Path);
+      if not LookInto(Path, AOpenText, not Far, Funcs, Incs, Sets) and not Far then
+        Continue;
+      K := Add(Shown, Path, Funcs, Incs, Sets, AFiles, AReread);
+      AFiles[AIndex].Targets[I] := K;
     end;
   end;
 
@@ -311,6 +376,8 @@ var
   Full: String;
   Funcs: TOutlineFuncs;
   Incs: TIncludeLines;
+  Sets: TSetLines;
+  Reread: Boolean;
 begin
   Result := nil;
   Full := '';
@@ -320,10 +387,12 @@ begin
   begin
     Funcs := ScanOutline(ALines);
     Incs := ScanIncludes(ALines);
+    Sets := ScanSets(ALines);
   end
-  else if not LookInto(Full, AOpenText, Funcs, Incs) then
+  else if not LookInto(Full, AOpenText, True, Funcs, Incs, Sets) then
     Exit;
-  Add(APath, Full, Funcs, Incs, Result);
+  Reread := False;
+  Add(APath, Full, Funcs, Incs, Sets, Result, Reread);
 end;
 
 function ShownPaths(const AFiles: TProgramFiles): TStringArray;
@@ -434,80 +503,93 @@ var
   end;
 
   { Is the variable of this name at that line the one that is asked about? }
-  function SameVariable(ALineNo: Integer): Boolean;
+  function SameVariable(AFile, ALineNo: Integer): Boolean;
   var
     At: Integer;
   begin
-    if Length(AFiles) = 0 then
-      Exit(True);
-    At := FuncAtLine(AFiles[0].Funcs, ALineNo);
+    At := FuncAtLine(AFiles[AFile].Funcs, ALineNo);
     if Within >= 0 then
-      Exit(At = Within);
-    Result := (At < 0) or not IsParamOrLocal(AFiles[0].Funcs[At], AOwner);
+      Exit((AFile = 0) and (At = Within));
+    Result := (At < 0) or not IsParamOrLocal(AFiles[AFile].Funcs[At], AOwner);
   end;
 
-  { `owner = maker@(` in these lines. AProgram: they are the program's, and not the
-    defaults of fields. }
-  procedure Look(AText: TStrings; AProgram: Boolean);
+  { What is done to the owner in one line. ONLY WHAT IS KNOWN TO KEEP THE TYPE IS LET
+    PASS: `owner = maker@(...)` and nothing after it, or a comparison. A `swap`, a
+    `for each`, any other value: from then on it may be anything. The list of what
+    changes a variable was tried first, and a judge found eight ways that were not
+    in it, on 2026-12-30. }
+  procedure Look(const ALineText: String);
+  const
+    ASKS = ',if,elseif,while,until,return,print,println,case,select,';
   var
     W: TLineWalk;
-    I, Step: Integer;
-    Word, Maker, Last, First: String;
-    Assigns: Boolean;
-
-    procedure NotMade;
-    begin
-      if Assigns then
-        Unknown := True;
-    end;
-
+    Step, Level: Integer;
+    Word, Maker, Statement: String;
   begin
-    for I := 0 to AText.Count - 1 do
+    WalkLine(W, ALineText);
+    Step := 0;
+    Level := 0;
+    Maker := '';
+    Statement := '';
+    while WalkNext(W) and not Unknown do
     begin
-      if Pos(AOwner, LowerCase(AText[I])) = 0 then
-        Continue;
-      WalkLine(W, AText[I]);
-      Step := 0;
-      Maker := '';
-      Last := '';
-      First := '';
-      Assigns := False;
-      while WalkNext(W) do
-      begin
-        Word := W.Word;
-        if First = '' then
-          First := Word;
-        case Step of
-          1: Step := 2 * Ord((W.Token = wtSymbol) and (Word = '='));
-          2:
-            begin
-              Maker := Word;
-              Step := 3 * Ord(W.Token = wtWord);
-            end;
-          3:
-            begin
-              if (W.Token = wtSymbol) and (Word = '(') and IsMaker(Maker) then
-                Makers := Makers + Maker + ','
-              else
-                NotMade;
-              Step := 0;
-            end;
-        end;
-        if (Step = 0) and (W.Token = wtWord) and
-           ((Word = AOwner) or (Word = '.' + AOwner)) and
-           ((Word[1] = '.') or not AProgram or SameVariable(I + 1)) then
-        begin
-          Step := 1;
-          { A comparison is not an assignment. }
-          Assigns := W.AtStatement or (First = 'local') or (First = 'const');
-          if Last = 'each' then
-            Unknown := True;
-        end;
-        Last := Word;
+      Word := W.Word;
+      if W.AtStatement and (W.Token = wtWord) then
+        Statement := Word;
+      case Step of
+        1:
+          if (W.Token = wtSymbol) and (Word = '=') and
+             (Pos(',' + Statement + ',', ASKS) = 0) then
+          begin
+            Step := 2;
+            Continue;
+          end
+          else
+            Step := 0;
+        2:
+          begin
+            Maker := Word;
+            Unknown := (W.Token <> wtWord) or not IsMaker(Maker);
+            Step := 3;
+          end;
+        3:
+          begin
+            Unknown := (W.Token <> wtSymbol) or (Word <> '(');
+            Level := W.Depth;
+            Step := 4;
+          end;
+        4:
+          if W.Depth < Level then
+            Step := 5;
+        5:
+          begin
+            Unknown := (Word[1] in ['.', '[']);
+            Makers := Makers + Maker + ',';
+            Step := 0;
+          end;
       end;
-      if Step = 3 then
-        NotMade;
+      if (W.Token = wtWord) and ((Word = AOwner) or (Word = '.' + AOwner)) then
+      begin
+        if (Statement = 'swap') or (Statement = 'for') then
+          Unknown := True;
+        if Step = 0 then
+          Step := 1;
+      end;
     end;
+    if Step = 5 then
+      Makers := Makers + Maker + ','
+    else if Step > 1 then
+      Unknown := True;           // it goes on in the next line
+  end;
+
+  { Is the owner in this line the one that is asked about, or a field? }
+  function Concerns(AFile, ALineNo: Integer; const ALineText: String): Boolean;
+  var
+    Low: String;
+  begin
+    Low := LowerCase(ALineText);
+    Result := (Pos(AOwner, Low) > 0) and
+      ((Pos('.' + AOwner, Low) > 0) or SameVariable(AFile, ALineNo));
   end;
 
   procedure Collect(AAll: Boolean);
@@ -527,13 +609,14 @@ var
 
 var
   I, J, K, At: Integer;
-  Items: TStringList;
 begin
   Result := nil;
+  if Length(AFiles) = 0 then
+    Exit;
   Makers := ',';
   Unknown := AOwner = '';
   Within := -1;
-  if (AOwner <> '') and (Length(AFiles) > 0) then
+  if AOwner <> '' then
   begin
     At := FuncAtLine(AFiles[0].Funcs, ALine);
     if (At >= 0) and IsParamOrLocal(AFiles[0].Funcs[At], AOwner) then
@@ -544,18 +627,22 @@ begin
   end;
   if not Unknown then
   begin
-    Look(ALines, True);
-    { And the defaults of the fields, which may be in another file. }
-    Items := TStringList.Create;
-    try
-      for I := 0 to High(AFiles) do
-        for J := 0 to High(AFiles[I].Funcs) do
-          if AFiles[I].Funcs[J].Kind = okType then
-            for K := 0 to High(AFiles[I].Funcs[J].Items) do
-              Items.Add(AFiles[I].Funcs[J].Items[K]);
-      Look(Items, False);
-    finally
-      Items.Free;
+    for I := 0 to ALines.Count - 1 do
+      if Concerns(0, I + 1, ALines[I]) then
+        Look(ALines[I]);
+    for I := 0 to High(AFiles) do
+    begin
+      { A library changes the variables of the program too. }
+      if I > 0 then
+        for J := 0 to High(AFiles[I].Sets) do
+          if Concerns(I, AFiles[I].Sets[J].Line, AFiles[I].Sets[J].Text) then
+            Look(AFiles[I].Sets[J].Text);
+      { And the defaults of the fields. }
+      for J := 0 to High(AFiles[I].Funcs) do
+        if AFiles[I].Funcs[J].Kind = okType then
+          for K := 0 to High(AFiles[I].Funcs[J].Items) do
+            if Pos(AOwner, LowerCase(AFiles[I].Funcs[J].Items[K])) > 0 then
+              Look(AFiles[I].Funcs[J].Items[K]);
     end;
   end;
   if not Unknown then
@@ -578,7 +665,7 @@ begin
   L := TStringList.Create;
   try
     L.Delimiter := ',';
-    for I := 0 to High(Types) div 2 do
+    for I := 0 to Length(Types) div 2 - 1 do
     begin
       L.DelimitedText := AFiles[Types[2 * I]].Funcs[Types[2 * I + 1]].Names;
       for K := 0 to L.Count - 1 do
@@ -606,7 +693,7 @@ begin
   AFile := -1;
   AFunc := -1;
   Types := TypesOf(AFiles, ALines, AOwner, ALine);
-  for I := 0 to High(Types) div 2 do
+  for I := 0 to Length(Types) div 2 - 1 do
     if NameListed(AFiles[Types[2 * I]].Funcs[Types[2 * I + 1]].Names, AField) then
     begin
       Inc(Result);
