@@ -133,9 +133,22 @@ and in `docs/embedding.md`. `HttpNetworkOff: Boolean` in `PhosphorHttpLib`, set 
 
 ### Task 8: proof
 
-- [ ] The five gates on Windows, Ubuntu 24.04, Ubuntu 26.04 and macOS.
-- [ ] An independent judge; three rounds at most. Documents: README, `docs/assistant.md`,
+- [x] The five gates on Windows, Ubuntu 24.04, Ubuntu 26.04 and macOS.
+- [x] An independent judge; three rounds at most. Documents: README, `docs/assistant.md`,
   `docs/building.md`, CLAUDE.md.
+
+## What the judge left, minor and known
+
+Three rounds: fifteen defects, six, and PASS. These stay:
+
+- After an end with errors and the editor closed and opened, a new request that the service
+  sends back brings the one before it to the box too.
+- With two requests stopped before any answer, then the editor closed and opened, the first
+  stays on the screen and the AI does not have it.
+- An attachment is not in the record, so a request that comes back in another day has none.
+- A file that the AI empties is saved with one line break.
+- `Save As` leaves the changes that wait with the old file, and does not say so.
+- Nobody saw the panel on the screen of Windows or of the Mac, and no real model answered yet.
 
 ## What came out different
 

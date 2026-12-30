@@ -1129,6 +1129,9 @@ begin
   if E.Back or (E.Finish = afDone) then
     ASession.AskedWith := nil;
   ASession.Assistant.Refresh(SourcesOf(ASession));
+  { The first request came back: an earlier record would have it still. }
+  if E.Back and not ASession.Assistant.Begun and (ASession.Path <> '') then
+    ForgetTalk(Records, ASession.Path);
   Keep(ASession);
   ShowAll;
 end;
