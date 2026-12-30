@@ -264,6 +264,10 @@ begin
     LastCommand := LastCommand + '   (stdin: ' + StringReplace(AStdIn,
       #10, '\n', [rfReplaceAll]) + ')';
   Result := RunHost(Host, WorkDir, AArgs, AStdIn);
+  { GTK's own words, on a desktop whose theme names a module that is not installed
+    (Ubuntu 26.04, 2026-12-30). They are not the host's. }
+  while Pos('Gtk-Message: ', Result.StdErr) = 1 do
+    Delete(Result.StdErr, 1, Pos(#10, Result.StdErr + #10));
   LastResult := Result;
   if not Result.Ok then
   begin
