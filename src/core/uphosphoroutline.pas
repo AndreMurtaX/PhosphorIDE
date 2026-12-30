@@ -144,11 +144,12 @@ type
       their file. }
     Display: String;
     { The parameters as written, `amount, count = 1`, or '' for none. For a type,
-      its fields. Items has them one by one, and Names their names alone, folded. }
+      its fields. Items has them one by one, and Names their names alone, spelled as
+      they are there: completion writes them. }
     Params: String;
     Items: array of String;
     Names: String;
-    { The names of its `local`s and constants, folded, `acc, i`, or ''. They stand in
+    { The names of its `local`s and constants, `acc, i`, or ''. They stand in
       the header, which ends at the first statement
       (engine/PhosphorCompiler.pas#TPhosphorCompiler.DeclareHeader). It is here so that
       F12 can tell a function's own name from a function of the same name somewhere
@@ -161,6 +162,7 @@ type
     { The fewest a call may pass; the rest have default values. }
     Required: Integer;
     Line: Integer;       // 1-based, the line the `function` word is on
+    HeadEnd: Integer;    // the line its parameter list ends on, or reached so far
     Column: Integer;     // 1-based BYTE column where the NAME starts
     EndLine: Integer;    // 1-based line of its terminator, or 0 if unterminated
     Nested: Boolean;     // opened while another was still open
@@ -235,6 +237,9 @@ function OutlineArities(const AFuncs: TOutlineFuncs; const AName: String): Strin
   resolved against the function tables and never against the locals, so `len(s)`
   inside a function whose parameter is called `len` still calls the built-in. }
 function IsParamOrLocal(const AFunc: TOutlineFunc; const AName: String): Boolean;
+
+{ Is it in a list of names as TOutlineFunc has them? In any case. }
+function NameListed(const AList, AName: String): Boolean;
 
 { The innermost definition whose body contains ALine, or -1. An unterminated
   definition runs to the end of the buffer, which is what it looks like on
@@ -348,10 +353,18 @@ begin
   ItemValued := False;
 end;
 
+{ The word as the person wrote it. The walk folds, and joins `end if` into one. }
+function Spelled(const AWalk: TLineWalk): String;
+begin
+  Result := Copy(AWalk.Line, AWalk.Col, AWalk.Size);
+  if LowerCase(Result) <> AWalk.Word then
+    Result := AWalk.Word;
+end;
+
 procedure THeader.AddToItem(const AWalk: TLineWalk; ALevel: Integer);
 begin
   if (PieceFrom = 0) and (ItemText = '') and (AWalk.Token = wtWord) then
-    ItemName := AWalk.Word;
+    ItemName := Spelled(AWalk);
   if (AWalk.Token = wtSymbol) and (AWalk.Word = '=') and (AWalk.Depth = ALevel) then
     ItemValued := True;
   if PieceFrom = 0 then
@@ -382,6 +395,7 @@ begin
 
     hpParams:
       begin
+        F.HeadEnd := ALineNo;
         if AWalk.Depth = 0 then
         begin
           if (Length(F.Items) > 0) or (ItemText <> '') or (PieceFrom > 0) then
@@ -458,7 +472,7 @@ begin
       begin
         if AWalk.Token = wtWord then
         begin
-          AddName(F.Locals, AWalk.Word);
+          AddName(F.Locals, Spelled(AWalk));
           AfterName := True;
           Exit;
         end;
@@ -617,6 +631,7 @@ begin
       F.Name := LowerCase(Nm);
       F.Display := Nm;
       F.Line := LineNo;
+      F.HeadEnd := LineNo;
       F.Column := NameAt;
       if F.Kind = okType then
       begin
@@ -827,6 +842,13 @@ begin
 end;
 
 function IsParamOrLocal(const AFunc: TOutlineFunc; const AName: String): Boolean;
+begin
+  { A field is no variable of the type's: `x` in a default is the program's. }
+  Result := (AFunc.Kind <> okType) and
+            NameListed(AFunc.Names + ',' + AFunc.Locals, AName);
+end;
+
+function NameListed(const AList, AName: String): Boolean;
 var
   L: TStringList;
   I: Integer;
@@ -834,14 +856,13 @@ var
 begin
   Result := False;
   Want := LowerCase(Trim(AName));
-  { A field is no variable of the type's: `x` in a default is the program's. }
-  if (Want = '') or (AFunc.Kind = okType) then
+  if Want = '' then
     Exit;
   L := TStringList.Create;
   try
     L.Delimiter := ',';
     L.StrictDelimiter := True;
-    L.DelimitedText := AFunc.Names + ',' + AFunc.Locals;
+    L.DelimitedText := AList;
     for I := 0 to L.Count - 1 do
       if LowerCase(Trim(L[I])) = Want then
         Exit(True);

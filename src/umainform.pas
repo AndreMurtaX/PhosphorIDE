@@ -1531,7 +1531,12 @@ begin
   { AND THE FILES IT INCLUDES, by the same preference. They are part of the program
     that is about to run, and an edit in the tab of a library that the run did not
     see would be looked for in the wrong place. }
-  Files := ScanProgram(Doc.FileName, nil, nil);
+  { THROUGH THE TABS WHEN THEY ARE ABOUT TO BE SAVED: an `include` typed in a library
+    and not saved yet brings a file the disk does not know the program has. }
+  if FSettings.SaveBeforeRun then
+    Files := ScanProgram(Doc.FileName, nil, @OpenText)
+  else
+    Files := ScanProgram(Doc.FileName, nil, nil);
   Asked := False;
   for I := 1 to High(Files) do
   begin
@@ -1750,8 +1755,7 @@ procedure TFrmMain.RunnerOutput(Sender: TObject; AKind: TRunStream; const AText:
   ACompleteLine: Boolean);
 var
   Msg: TPhosphorMessage;
-  Included: array of String;
-  I: Integer;
+  Included: TStringArray;
 begin
   AppendOutput(AKind, AText, ACompleteLine);
 
@@ -1772,10 +1776,7 @@ begin
     For a pack run FRunPath is the `.bas` while the host echoes the `.pbc`, so
     every pack refusal is a mismatch and lands as pmkHostError -- which is right,
     because the pack door has no located site to report. }
-  Included := nil;
-  SetLength(Included, Length(FRunFiles));
-  for I := 0 to High(FRunFiles) do
-    Included[I] := FRunFiles[I].Shown;
+  Included := ShownPaths(FRunFiles);
   if not ParsePhosphorMessage(AText, Msg, FRunPath, Included) then
     Exit;
   if Msg.Kind = pmkPlain then
@@ -2261,7 +2262,7 @@ begin
     there is offering what will not compile. }
   if FieldAtCaret(Line, FCompletionStart, RecName) then
     FCompletionItems := FieldCandidates(FCompletionTyped,
-      FieldsFor(FProgram, Doc.Edit.Lines, RecName))
+      FieldsFor(FProgram, Doc.Edit.Lines, RecName, FCompletionLine))
   else
     FCompletionItems := CompletionCandidates(FCompletionTyped, CompletionTier,
       OwnNames(Doc.Edit.CaretY));
@@ -3033,7 +3034,7 @@ end;
 procedure TFrmMain.RebuildOutline;
 var
   Doc: TEditorDoc;
-  I: Integer;
+  I, F, D: Integer;
   Row, Path: String;
 begin
   FOutlineTimer.Enabled := False;
@@ -3079,7 +3080,8 @@ begin
         Row := Row + '   (nested -- the host refuses this)';
       { AND THE ANNOTATION IS COMPUTED WITH THE LOOKUP F12 USES. A second
         definition of one name at one arity is unreachable -- the host takes the
-        first -- and if these two ever disagreed the pane would say so.
+        first, which may be in a file included above -- and if these two ever
+        disagreed the pane would say so.
 
         AN UNKNOWN ARITY IS NOT A COLLIDING ONE. A header whose parameter list
         has not been closed yet reports -1, FindOutlineFunc reads a negative
@@ -3087,7 +3089,8 @@ begin
         which would accuse a line the user is still typing of shadowing one they
         finished. }
       if (FOutline[I].ParamCount >= 0) and
-         (FindOutlineFunc(FOutline, FOutline[I].Name, FOutline[I].ParamCount) <> I) then
+         FindInProgram(FProgram, FOutline[I].Name, FOutline[I].ParamCount, F, D) and
+         ((F <> 0) or (D <> I)) then
         Row := Row + '   (unreachable -- the first of this arity wins)';
       ListOutline.Items.Add(Row);
       FOutlineRows.Add(Format('%d|%s', [FOutline[I].Line, Path]));
@@ -3236,7 +3239,7 @@ var
   Funcs, All: TOutlineFuncs;
   Files: TProgramFiles;
   Incs: TIncludeLines;
-  Line, Nm, Extra, TierName, Target: String;
+  Line, Nm, Extra, TierName, Target, RecName: String;
   Col, Start, Idx, Args, Defined, I, J, Enclosing, At: Integer;
   Tier: TPhosphorTier;
 begin
@@ -3257,7 +3260,12 @@ begin
       Target := IncludedPath(Doc.FileName, Incs[I].Name);
       if Target <> '' then
         Target := ExpandFileNameUTF8(Target);
-      if (Target = '') or not FileExistsUTF8(Target) then
+      if (Target <> '') and (DocByPath(Target) = nil) and
+         OnAnotherComputer(Doc.FileName, Target) then
+        { To look for it may take as long as the network does. }
+        StatusBar1.Panels[3].Text :=
+          Format('%s is on another computer: use File > Open', [Incs[I].Name])
+      else if (Target = '') or not FileExistsUTF8(Target) then
         StatusBar1.Panels[3].Text := Format('%s is not there', [Incs[I].Name])
       else
         GotoSource(Target, 1);
@@ -3283,6 +3291,29 @@ begin
     One keypress, one pass over the buffer. }
   Files := ScanProgram(Doc.FileName, Doc.Edit.Lines, @OpenText);
   Funcs := Files[0].Funcs;
+
+  { AFTER THE DOT OF A RECORD IT IS A FIELD, and never a routine of that name:
+    `r@.area` beside `function area(r@)`. The type is where it is defined. }
+  if FieldAtCaret(Line, Start, RecName) then
+  begin
+    case FindField(Files, Doc.Edit.Lines, RecName, Doc.Edit.CaretY, Nm, I, Idx) of
+      0: Extra := Format('%s is a field, and no type here has it', [Nm]);
+      1:
+        begin
+          Extra := Format('%s is a field of %s, on line %d', [Nm,
+            Files[I].Funcs[Idx].Display, Files[I].Funcs[Idx].Line]);
+          if I = 0 then
+            Target := Doc.FullDisplayName
+          else
+            Target := Files[I].Path;
+          GotoSource(Target, Files[I].Funcs[Idx].Line, Files[I].Funcs[Idx].Column);
+        end;
+    else
+      Extra := Format('%s is a field of more than one type', [Nm]);
+    end;
+    StatusBar1.Panels[3].Text := Extra;
+    Exit;
+  end;
 
   { IS THE CARET ON THE DEFINITION ITSELF? Answering "no definition found" with
     the caret sitting on the name in `function pick()` is how somebody decides
@@ -3321,18 +3352,25 @@ begin
     Exit;
   end;
 
-  Idx := FindOutlineFunc(Funcs, Nm, Args);
-  if Idx >= 0 then
+  { A name in the list of a type, where it is being declared. }
+  if (Args < 0) and (Enclosing >= 0) and (Funcs[Enclosing].Kind = okType) and
+     NameListed(Funcs[Enclosing].Names, Nm) then
   begin
-    GotoSource(Doc.FullDisplayName, Funcs[Idx].Line, Funcs[Idx].Column);
-    StatusBar1.Panels[3].Text := Format('%s is defined on line %d',
-      [Funcs[Idx].Display, Funcs[Idx].Line]);
+    StatusBar1.Panels[3].Text := Format('%s is a field of %s',
+      [Nm, Funcs[Enclosing].Display]);
     Exit;
   end;
 
-  { AND THEN THE FILES IT INCLUDES, whose routines are this program's as much. }
+  { THIS FILE AND THE ONES IT INCLUDES, in the order the host reads them. }
   if FindInProgram(Files, Nm, Args, I, Idx) then
   begin
+    if I = 0 then
+    begin
+      GotoSource(Doc.FullDisplayName, Funcs[Idx].Line, Funcs[Idx].Column);
+      StatusBar1.Panels[3].Text := Format('%s is defined on line %d',
+        [Funcs[Idx].Display, Funcs[Idx].Line]);
+      Exit;
+    end;
     Extra := Format('%s is defined on line %d of %s', [Files[I].Funcs[Idx].Display,
       Files[I].Funcs[Idx].Line, ExtractFileName(Files[I].Path)]);
     GotoSource(Files[I].Path, Files[I].Funcs[Idx].Line, Files[I].Funcs[Idx].Column);
@@ -4582,14 +4620,16 @@ begin
   end;
 
   { THE PROGRAM'S OWN FIRST, with the names and the values they were declared with.
-    Not over the header itself, where the name is being given and not called. }
+    Not over the header itself, where the name is being given and not called. It may
+    take several lines. }
   Body := '';
   for I := 0 to High(FProgram) do
     for J := 0 to High(FProgram[I].Funcs) do
     begin
       if FProgram[I].Funcs[J].Name <> CallName then
         Continue;
-      if (I = 0) and (FProgram[I].Funcs[J].Line = Doc.Edit.CaretY) then
+      if (I = 0) and (Doc.Edit.CaretY >= FProgram[I].Funcs[J].Line) and
+         (Doc.Edit.CaretY <= FProgram[I].Funcs[J].HeadEnd) then
       begin
         HideSignatureHint;
         Exit;

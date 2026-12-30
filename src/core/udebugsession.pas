@@ -556,7 +556,9 @@ end;
 
 procedure TDebugSession.LaunchWhenReady;
 begin
-  if FState <> dsStarting then Exit;
+  { NOTHING AWAITED IS A LAUNCH ALREADY SENT. A mark changed between it and its
+    answer is one more set, and its answer must not launch again. }
+  if (FState <> dsStarting) or (FSetsAwaited <= 0) then Exit;
   Dec(FSetsAwaited);
   if FSetsAwaited > 0 then Exit;
   SendRaw(EncodeLaunch(NextSeq(pcLaunch), FProgramPath, FWantEntry));

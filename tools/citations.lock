@@ -37,8 +37,8 @@ src/core/uphosphorlang.pas:21-22	f82c3abd25a9bbef	A name's type suffix ($ % @ ?)
 src/core/uphosphorlang.pas:30-31	21cb6e7136468331	{ Which host a built-in needs. Ordered by how universally available it is, so
 src/core/uphosphorlang.pas:73-74	bdd8c8e109f697f1	{ The raw lists, for a completion box or a documentation lookup. Sorted, lower
 src/core/uphosphormsg.pas:448-451	2b71d9eb975e0125	function HasSourceLocation(const AMsg: TPhosphorMessage): Boolean;
-src/core/uphosphoroutline.pas:720-720	cb3f6d95e2b87a0b	function OutlineRowText(const AFunc: TOutlineFunc): String;
-src/core/uphosphoroutline.pas:720-732	f4c0bb4123bead5a	function OutlineRowText(const AFunc: TOutlineFunc): String;
+src/core/uphosphoroutline.pas:735-735	cb3f6d95e2b87a0b	function OutlineRowText(const AFunc: TOutlineFunc): String;
+src/core/uphosphoroutline.pas:735-747	f4c0bb4123bead5a	function OutlineRowText(const AFunc: TOutlineFunc): String;
 src/core/uphosphorrepl.pas:75-75	92051006ea3c815b	ReplPrompt = 'phosphor> ';
 src/core/uphosphorrepl.pas:76-76	373e3abb3561dfa2	ReplContinuation = ' ...> ';
 src/core/uphosphorrun.pas:259-259	27b2dab379728398	AKind: TRunStream);
@@ -62,28 +62,27 @@ src/umainform.pas:1160-1160	fbcf15b20e75777c	SaveDialog1.FileName := Doc.FileNam
 src/umainform.pas:1256-1256	c86872dc97dd35aa	var
 src/umainform.pas:1338-1342	0434f65ab1b32416	Cond) then
 src/umainform.pas:1364-1364	4bc3eeedbfa28f8f	roadmap item 26's own sentence -- "says plainly when one cannot be evaluated
-src/umainform.pas:2186-2186	e3549248ab9de9fd	Doc.ToggleBreakpoint(Doc.CaretLine);
-src/umainform.pas:2251-2254	e91c1a194f651526	if InLiteralOrComment(Line, Doc.Edit.LogicalCaretXY.X) then
-src/umainform.pas:2292-2316	c62150cf7754671e	procedure TFrmMain.CompletionAccepted(var AValue: String;
+src/umainform.pas:2187-2187	e3549248ab9de9fd	Doc.ToggleBreakpoint(Doc.CaretLine);
+src/umainform.pas:2252-2255	e91c1a194f651526	if InLiteralOrComment(Line, Doc.Edit.LogicalCaretXY.X) then
+src/umainform.pas:2293-2317	c62150cf7754671e	procedure TFrmMain.CompletionAccepted(var AValue: String;
 src/umainform.pas:272-276	f5a0315f248cc1a4	procedure ActionList1Update(AAction: TBasicAction; var Handled: Boolean);
-src/umainform.pas:2750-2750	8ae527a7b67d5007	AddReplNote('> end of input');
+src/umainform.pas:2751-2751	8ae527a7b67d5007	AddReplNote('> end of input');
 src/umainform.pas:276-276	6671e28942d75669	procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
-src/umainform.pas:2767-2773	85272bdd4ac23d53	{ THE ECHO, AND IT CLOSES THE PROMPT'S LINE. The prompt arrived without a
-src/umainform.pas:2999-3001	d1b093fad31639c8	AddReplNote('> the REPL was stopped')
-src/umainform.pas:3067-3067	b1e37daab5e485ff	Row := Format('%d: %s', [FOutline[I].Line, OutlineRowText(FOutline[I])]);
-src/umainform.pas:3070-3079	79cf1eb35e17d28e	it is being written, so it is a note and not a complaint. }
-src/umainform.pas:3219-3219	ecbbf700fea0e12f	StatusBar1.Panels[3].Text :=
-src/umainform.pas:3223-3223	ecbbf700fea0e12f	StatusBar1.Panels[3].Text :=
+src/umainform.pas:2768-2774	85272bdd4ac23d53	{ THE ECHO, AND IT CLOSES THE PROMPT'S LINE. The prompt arrived without a
+src/umainform.pas:3000-3002	d1b093fad31639c8	AddReplNote('> the REPL was stopped')
+src/umainform.pas:3068-3068	b1e37daab5e485ff	Row := Format('%d: %s', [FOutline[I].Line, OutlineRowText(FOutline[I])]);
+src/umainform.pas:3071-3080	79cf1eb35e17d28e	it is being written, so it is a note and not a complaint. }
+src/umainform.pas:3222-3222	ecbbf700fea0e12f	StatusBar1.Panels[3].Text :=
 src/umainform.pas:3226-3226	ecbbf700fea0e12f	StatusBar1.Panels[3].Text :=
-src/umainform.pas:3439-3439	1591d7da5d68d7f2	procedure TFrmMain.ActDebugWhyExecute(Sender: TObject);
+src/umainform.pas:3477-3477	1591d7da5d68d7f2	procedure TFrmMain.ActDebugWhyExecute(Sender: TObject);
 src/umainform.pas:438-438	524379aa7ecdc4c6	FSigHint: THintWindow;
 src/umainform.pas:452-464	a2936ae7ccbb3a83	cadence, not a fact, and reading one as "a session is live" meant that
-src/umainform.pas:4537-4537	db3b17fc873c1059	procedure TFrmMain.RefreshSignatureHint;
-src/umainform.pas:4716-4716	be91e9295a09973c	line. Nothing is refused and the caret does not move -- the block opens, the
-src/umainform.pas:4719-4724	53251615674ed61c	Hidden := Doc.HiddenBreakpointCount(ALine);
-src/umainform.pas:4806-4806	f5ff5490b9c83e5e	StatusBar1.Panels[0].Text := Format('%d: %d', [Doc.CaretLine, Doc.CaretCol]);
-src/umainform.pas:4827-4830	36d9f9e543341d59	if FRunner.Running then
-src/umainform.pas:4828-4830	6d34575bcc090f71	StatusBar1.Panels[3].Text := FRunLabel + ' ...'
+src/umainform.pas:4575-4575	db3b17fc873c1059	procedure TFrmMain.RefreshSignatureHint;
+src/umainform.pas:4756-4756	be91e9295a09973c	line. Nothing is refused and the caret does not move -- the block opens, the
+src/umainform.pas:4759-4764	53251615674ed61c	Hidden := Doc.HiddenBreakpointCount(ALine);
+src/umainform.pas:4846-4846	f5ff5490b9c83e5e	StatusBar1.Panels[0].Text := Format('%d: %d', [Doc.CaretLine, Doc.CaretCol]);
+src/umainform.pas:4867-4870	36d9f9e543341d59	if FRunner.Running then
+src/umainform.pas:4868-4870	6d34575bcc090f71	StatusBar1.Panels[3].Text := FRunLabel + ' ...'
 src/umainform.pas:574-575	a00bc809040cdbe5	procedure GotoSource(const APath: String; ALine: Integer;
 src/umainform.pas:6-10	6e5a2b104154c318	The one rule this unit exists to keep: NOTHING HERE WAITS. Every call into the
 src/umainform.pas:650-650	7effb3a1ae7eb275	DebugPollIntervalMs = 40;

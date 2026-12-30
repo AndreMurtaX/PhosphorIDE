@@ -161,7 +161,8 @@ unit uphosphorfold;
      the compiler refuses.
   9. `type NAME` opens at PROGRAM LEVEL only, and what follows it are fields and
      not statements: `repeat = 2` in there is a field called repeat. By the same
-     reasoning as rule 8, a line of two names ends it.
+     reasoning as rule 8, a line of two names ends it -- unless the second is the
+     type's own end: `z endtype` is a field and the end.
  10. `sub` is a word only before a name: `sub = 1` is a variable and `sub:` a label
      (engine/PhosphorCompiler.pas#TPhosphorCompiler.ParseStatementBody).
  11. WHAT FOLLOWS A DOT IS A FIELD. `n@.next = 0` closes no `for`. The walk gives it
@@ -654,13 +655,27 @@ begin
   Result := (Second <> '') and (Second <> 'rem') and not IsWordOperator(Second);
 end;
 
+{ Rule 9: the end of a type may stand after its last field, `z endtype`. }
+function EndsType(const ALine: String): Boolean;
+var
+  At: Integer;
+  First, Second: String;
+begin
+  At := 1;
+  First := WordAfter(ALine, At);
+  Second := WordAfter(ALine, At);
+  Result := (Second = 'endtype') or ((First = 'end') and (Second = 'type')) or
+            ((Second = 'end') and (WordAfter(ALine, At) = 'type'));
+end;
+
 function WalkNameFollows(const AWalk: TLineWalk): String;
 var
   At: Integer;
 begin
   At := AWalk.At;
   Result := WordAfter(AWalk.Line, At);
-  if Result = 'rem' then
+  { The two words that are the lexer's own: a comment, and an operator. }
+  if (Result = 'rem') or (Result = 'mod') then
     Result := '';
 end;
 
@@ -701,7 +716,6 @@ end;
 procedure WalkLine(out AWalk: TLineWalk; const ALine: String;
   const AState: TWalkState);
 var
-  At: Integer;
   Two: Boolean;
 begin
   AWalk.Line := ALine;
@@ -714,10 +728,7 @@ begin
     Two := BeginsWithTwoNames(ALine);
     if Two then
       AWalk.Depth := 0;
-    { `end type` is two names, and it is how a type should end. }
-    At := 1;
-    if Two and AWalk.InType and
-       not ((WordAfter(ALine, At) = 'end') and (WordAfter(ALine, At) = 'type')) then
+    if Two and AWalk.InType and not EndsType(ALine) then
       AWalk.InType := False;
   end;
   AWalk.Token := wtNone;
@@ -759,6 +770,14 @@ var
   W, W2: String;
   Col, Size, Col2: Integer;
   Merged: String;
+  Whole: Boolean;
+
+  procedure Digits;
+  begin
+    while (AWalk.At <= AWalk.Len) and (AWalk.Line[AWalk.At] in DigitChar) do
+      Inc(AWalk.At);
+  end;
+
 begin
   Result := False;
   AWalk.Token := wtNone;
@@ -858,9 +877,32 @@ begin
 
   if AWalk.Line[AWalk.At] in DigitChar then
   begin
+    { ALL OF IT IS ONE TOKEN, `1.5` and `1e-6` too, as the lexer has it
+      (engine/PhosphorLexer.pas#TLexer.Tokenize). Until 2026-12-30 this stopped at
+      the first digits, `1e-6` was the number 1 and a name `e`, and a header lost
+      every local declared after it. }
     Col := AWalk.At;
-    while (AWalk.At <= AWalk.Len) and (AWalk.Line[AWalk.At] in DigitChar) do
+    Digits;
+    Whole := True;
+    if (AWalk.At < AWalk.Len) and (AWalk.Line[AWalk.At] = '.') and
+       (AWalk.Line[AWalk.At + 1] in DigitChar) then
+    begin
+      Whole := False;
       Inc(AWalk.At);
+      Digits;
+    end;
+    if (AWalk.At < AWalk.Len) and (AWalk.Line[AWalk.At] in ['e', 'E']) then
+    begin
+      Col2 := AWalk.At + 1;
+      if (Col2 < AWalk.Len) and (AWalk.Line[Col2] in ['+', '-']) then
+        Inc(Col2);
+      if AWalk.Line[Col2] in DigitChar then
+      begin
+        Whole := False;
+        AWalk.At := Col2;
+        Digits;
+      end;
+    end;
     AWalk.Token := wtNumber;
     AWalk.Word := '';
     AWalk.Col := Col;
@@ -879,7 +921,7 @@ begin
       (engine/PhosphorCompiler.pas#TPhosphorCompiler.Compile). A named label may
       still follow -- `10 head: function f()` compiles, and so does
       `head: 10 function f()`. }
-    AWalk.NextStatement := AWalk.AtStatement and AWalk.AtProgramLevel and
+    AWalk.NextStatement := Whole and AWalk.AtStatement and AWalk.AtProgramLevel and
                            AWalk.NextLabelOk;
     AWalk.NextLabelOk := False;
     Exit(True);

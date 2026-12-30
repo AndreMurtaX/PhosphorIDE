@@ -554,7 +554,20 @@ begin
           Pending := '';
           Inc(I);
         end;
-      ')':
+      '[', '{':
+        { A LEVEL OF ITS OWN, with a mark that no name can be: the commas of
+          `price([1, 2, 3], ` separate the items of the list, not the arguments. }
+        begin
+          if Depth < MaxCallDepth then
+          begin
+            Names[Depth] := '[';
+            Commas[Depth] := 0;
+          end;
+          Inc(Depth);
+          Pending := '';
+          Inc(I);
+        end;
+      ')', ']', '}':
         begin
           if Depth > 0 then
             Dec(Depth);
@@ -594,7 +607,12 @@ begin
     end;
   end;
 
-  if InStr or (Depth = 0) or (Depth > MaxCallDepth) then
+  if InStr or (Depth > MaxCallDepth) then
+    Exit;
+  { In a list, the call it is an argument of. }
+  while (Depth > 0) and (Names[Depth - 1] = '[') do
+    Dec(Depth);
+  if Depth = 0 then
     Exit;
   if Names[Depth - 1] = '' then
     Exit;

@@ -597,6 +597,9 @@ var
   F, D, At: Integer;
   Items: TCompletionItems;
   M: TPhosphorMessage;
+  {$IFDEF WINDOWS}
+  Ticks: QWord;
+  {$ENDIF}
 
   procedure Put(const AName, AText: String);
   var
@@ -685,10 +688,76 @@ begin
 
     Files := ScanProgram(Main, nil, nil);
     L.Text := 'e@ = enemy@(1, 2)'#10'println e@.x'#10;
-    CheckEq('a maker says which fields', 'x,y,pos@', FieldsFor(Files, L, 'e@'));
-    CheckEq('and so does the default of a field', 'px,py', FieldsFor(Files, L, 'pos@'));
+    CheckEq('a maker says which fields', 'x,y,pos@', FieldsFor(Files, L, 'e@', 1));
+    CheckEq('and so does the default of a field', 'px,py', FieldsFor(Files, L, 'pos@', 1));
     CheckEq('an unknown one is offered them all', 'x,y,pos@,px,py',
-      FieldsFor(Files, L, 'q@'));
+      FieldsFor(Files, L, 'q@', 1));
+
+    { --- which variable, and what it holds ---------------------------------- }
+    L.Text := 'type Enemy'#10'  Health, x'#10'end type'#10 +
+      'type Point'#10'  x, y'#10'end type'#10 +
+      'p@ = Enemy@()'#10 +
+      'function where(p@)'#10'  return p@.x'#10'end function'#10 +
+      'function other()'#10'local p@'#10'  p@ = Point@(1, 2)'#10'  return p@.y'#10 +
+      'end function'#10'println p@.x'#10 +
+      'q@ = Enemy@()'#10'q@ = p@'#10'if q@ = p@ then stop'#10 +
+      'r@ = Enemy@()'#10'if r@ = p@ then stop'#10 +
+      's@ = Enemy@()'#10'for each s@ in list@'#10'next'#10;
+    Files := ScanProgram('', L, nil);
+    CheckEq('fields keep the spelling they have', 'Health,x', FieldsFor(Files, L, 'p@', 16));
+    CheckEq('a parameter holds what the caller sent', 'Health,x,y',
+      FieldsFor(Files, L, 'p@', 9));
+    CheckEq('a local is of its routine', 'x,y', FieldsFor(Files, L, 'p@', 14));
+    CheckEq('a value that no maker made may be any', 'Health,x,y',
+      FieldsFor(Files, L, 'q@', 17));
+    CheckEq('a comparison says nothing', 'Health,x', FieldsFor(Files, L, 'r@', 20));
+    CheckEq('an item of a list may be any', 'Health,x,y', FieldsFor(Files, L, 's@', 22));
+    CheckEqInt('a field is found in its type', 1,
+      FindField(Files, L, 'p@', 16, 'HEALTH', F, D));
+    CheckEqInt('  the right one', 1, Files[F].Funcs[D].Line);
+    CheckEqInt('two types may have it', 2, FindField(Files, L, 'z@', 16, 'x', F, D));
+    CheckEqInt('or none', 0, FindField(Files, L, 'p@', 16, 'y', F, D));
+
+    { --- the order the host reads in ---------------------------------------- }
+    Put('one.bas', 'function pick()'#10'return 1'#10'end function'#10);
+    Put('up.bas', 'include "one.bas"'#10'println pick()'#10 +
+      'function pick()'#10'return 2'#10'end function'#10);
+    Files := ScanProgram(Root + 'up.bas', nil, nil);
+    Check('an include above is read first', FindInProgram(Files, 'pick', 0, F, D));
+    CheckEqInt('  and its routine is the one that runs', 1, F);
+    Put('down.bas', 'println pick()'#10'function pick()'#10'return 2'#10 +
+      'end function'#10'include "one.bas"'#10);
+    Files := ScanProgram(Root + 'down.bas', nil, nil);
+    Check('an include below is read after', FindInProgram(Files, 'pick', 0, F, D));
+    CheckEqInt('  and the program has its own', 0, F);
+
+    { --- a cycle ------------------------------------------------------------ }
+    Put('top.bas', 'include "lib/back.bas"'#10);
+    Put('lib/back.bas', 'include "../top.bas"'#10);
+    Files := ScanProgram(Root + 'top.bas', nil, nil);
+    CheckEqInt('a cycle ends', 2, Length(Files));
+    CheckEqInt('and the program has one more name', 3, Length(ShownPaths(Files)));
+    CheckEq('  the one the host gives it there',
+      ExtractFilePath(Root + 'lib/back.bas') + '../top.bas', ShownPaths(Files)[1]);
+
+    { --- a file that changed ------------------------------------------------ }
+    Put('one.bas', 'function pack()'#10'return 1'#10'end function'#10);
+    FileSetDateUTF8(Root + 'one.bas', DateTimeToFileDate(EncodeDate(2020, 1, 2)));
+    Files := ScanProgram(Root + 'up.bas', nil, nil);
+    Check('what was kept of a file goes when it changes', FindInProgram(Files, 'pack', 0, F, D));
+
+    { --- another computer --------------------------------------------------- }
+    {$IFDEF WINDOWS}
+    Check('a server is another computer', OnAnotherComputer(Main, '\\192.0.2.1\share\a.bas'));
+    Check('  with slashes too', OnAnotherComputer(Main, '//192.0.2.1/share/a.bas'));
+    Check('  and not for a program that is there',
+      not OnAnotherComputer('\\srv\share\m.bas', '\\SRV\share\lib\a.bas'));
+    Ticks := GetTickCount64;
+    L.Text := 'include "\\\\192.0.2.1\\share\\a.bas"'#10;
+    CheckEqInt('so it is not looked for', 1, Length(ScanProgram(Main, L, nil)));
+    Check('  and nobody waits', GetTickCount64 - Ticks < 1000);
+    {$ENDIF}
+    Check('a folder of this one is not', not OnAnotherComputer(Main, Root + 'lib/a.bas'));
 
     { --- a call over several lines ------------------------------------------ }
     L.Text := 'z = 1'#10'println max(1,  '' the first'#10'  2'#10')'#10'w = 2'#10;
@@ -799,6 +868,11 @@ begin
         InLiteralOrComment('s = "a\" + b', 12));
   Check('an apostrophe comment silences it',
         InLiteralOrComment('x = 1 '' why', 12));
+  Check('a list is one argument', CallAt('price([1, 2, 3], ', 18, Nm, Arg));
+  CheckEqInt('  so this is the second', 1, Arg);
+  Check('inside it the call is still the call', CallAt('price(1, [2, 3', 15, Nm, Arg));
+  CheckEqInt('  at the argument the list is', 1, Arg);
+  Check('a list alone is no call', not CallAt('a@ = [1, 2', 11, Nm, Arg));
   { `rem` is the LEXER's word; `remark` is an ordinary identifier. }
   Check('rem silences it', InLiteralOrComment('rem a note', 8));
   Check('remark does not', not InLiteralOrComment('remark = 1', 10));
@@ -1456,14 +1530,26 @@ begin
         '  local = 3',
         'end function']);
   CheckEq('it reads as one line', 'price2(amount, count = 1)', OutlineRowText(F[0]));
-  CheckEq('with all it declares', 'gross, off, tax, title$, free', F[0].Locals);
+  CheckEq('with all it declares, as it is spelled', 'gross, off, TAX, TITLE$, FREE', F[0].Locals);
   CheckEqInt('and it ends where it ends', 11, F[0].EndLine);
   Scan(['function f()', '  local = 3', '  local x', 'end function']);
   CheckEq('the first statement ends the header', '', F[0].Locals);
   Scan(['function f() local a, b return a', 'end function']);
   CheckEq('a statement right after the last name', 'a, b', F[0].Locals);
   Scan(['function f() local a = 1 : local b = (2 + 3) const C = 4 : return a, x', 'end function']);
-  CheckEq('a value ends where an operand follows an operand', 'a, b, c', F[0].Locals);
+  CheckEq('a value ends where an operand follows an operand', 'a, b, C', F[0].Locals);
+  F := ScanOutlineText('function near(a)'#10'local eps = 1e-6, Scale = 2.5E3'#10 +
+    'local total'#10'total = a'#10'end function');
+  CheckEq('a number with an exponent is one operand', 'eps, Scale, total', F[0].Locals);
+  F := ScanOutlineText('function price('#10'  amount,'#10'  count = 1)'#10'end function');
+  CheckEqInt('a header ends where its parenthesis does', 3, F[0].HeadEnd);
+  F := ScanOutlineText('type p'#10'x, y'#10'z endtype'#10'function f()'#10'end function');
+  CheckEqInt('a type may end after its last field', 3, F[0].EndLine);
+  CheckEq('  which is one of them', 'x, y, z', F[0].Names);
+  F := ScanOutlineText('type p'#10'x'#10'select end type'#10);
+  CheckEqInt('  in two words too', 3, F[0].EndLine);
+  CheckEqInt('`mod` is an operator after a variable called type', 0,
+    Length(ScanOutlineText('type mod len("a")'#10'sub mod val("2")')));
   Scan(['function f() local a = 1 : return a : end function', 'function g()', 'end function']);
   CheckEqInt('a header on the line of its end', 1, F[0].EndLine);
   Check('  leaves nothing open', not F[1].Nested);

@@ -74,3 +74,18 @@ tab Output
 say Output
 text division by zero
 shot 07-error-in-library
+# A FIELD IS NOT A ROUTINE: F12 on `tall` goes to the type that has it.
+tab program.bas
+wait 500
+key ctrl+g
+wait 700
+key ctrl+a
+type 6
+key Return
+wait 400
+key End
+key Left
+key F12
+wait 900
+shot 08-field-to-its-type
+text tall is a field of box
