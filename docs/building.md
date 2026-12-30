@@ -372,12 +372,24 @@ in a list of their own, by hand.
 
 ### The generated units
 
-Two, and both are checked by `scripts/build.ps1` and `scripts/build.sh`:
-`src/core/uphosphorlang.pas` (the language tables, extracted from a Phosphor checkout)
-and `src/core/uphosphoricons.pas` (the toolbar icons, drawn by `tools/gen-icons.py`).
-Neither may be hand-edited; `--check` on either is a red build. The icon generator also
+Three, and all are checked by `scripts/build.ps1` and `scripts/build.sh`:
+`src/core/uphosphorlang.pas` (the language tables, extracted from a Phosphor checkout),
+`src/ai/uaiguide.pas` (what the assistant is told of the language, taken from Phosphor's
+own pages by `tools/gen-guide.py`) and `src/core/uphosphoricons.pas` (the toolbar icons,
+drawn by `tools/gen-icons.py`). None may be hand-edited; `--check` on any is a red build. The icon generator also
 writes `tools/icons-preview.png`, a magnified sheet of all nine at both sizes on a light
 band and a dark one, because PNG bytes in a diff are not something a person can review.
+
+---
+
+### The assistant, without a key and without a cost
+
+`bin/phosphoridetest` drives the conversation against a service of its own at 127.0.0.1,
+and `bin/phosphorcontract` runs what a pretend AI wrote on the real host, inside the two
+fences; with a host that has no `--no-network` it says that it skipped that part. The panel
+is driven by `tools/lane/steps-assistant-linux.txt` and `steps-assistant-unnamed-linux.txt`
+against `tools/lane/fake-model.py`, which answers as Ollama would. **No check here speaks
+to a real model.**
 
 ---
 
