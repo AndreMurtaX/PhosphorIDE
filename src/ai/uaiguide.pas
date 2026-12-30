@@ -10057,12 +10057,12 @@ const
       ' because the server''s certificate is not for the host it was sent to, `4` a request the run''s time cut off mid-handshake or mid-response, `5` a response that broke off for any othe' +
       'r reason - the peer went silent past the client''s own read timeout, or the connection dropped. Either way it answers status `0` and no body, never the part that had arrived. `6` a ' +
       'header, cookie, credential or url that may not go on the wire - a control character, or a header name that is not a token - refused by its setter (nothing stored) or by a verb (not' +
-      'hing sent, status `0`). Every request - bare-url or client - sets it: `0` when it was not refused or cut off. A 404, a dead host and an untrusted chain are still read from `http_st' +
-      'atus`, not from here |',
+      'hing sent, status `0`). `7` a request made under `phosphor --no-network`: nothing was sent, status `0`. Every request - bare-url or client - sets it: `0` when it was not refused or' +
+      ' cut off. A 404, a dead host and an untrusted chain are still read from `http_status`, not from here |',
     '| `http_clearerror() -> num` | `0`, always; the code is reset to `0` |',
     '| `http_strerror$(code) -> str` | `"no error"` for `0`, `"invalid handle"` for `1`, `"the request cannot go through this proxy"` for `2`, `"the server''s certificate is not for this' +
       ' host"` for `3`, `"the run''s time ran out before the answer was complete"` for `4`, `"the answer broke off before it was complete"` for `5`, `"a header, cookie or url carries a con' +
-      'trol character"` for `6`, `"unknown error"` for anything else - including a code this library would never produce |',
+      'trol character"` for `6`, `"the network is turned off for this run"` for `7`, `"unknown error"` for anything else - including a code this library would never produce |',
     '',
     '## A worked example',
     '',
@@ -12761,7 +12761,7 @@ const
     '',
     'Everything after the file on `phosphor`''s command line is the program''s, with',
     'two exceptions that keep a typing mistake from being silent. `phosphor`''s own',
-    'run options (`--out`, `--sandbox`, `--no-console`, `--gui`) still work there,',
+    'run options (`--out`, `--sandbox`, `--no-network`, `--no-console`, `--gui`) still work there,',
     'and any other word that starts with `-` is **refused** (exit 2) rather than',
     'passed on, because `phosphor job.bas --sandbx cage` is a misspelt `--sandbox`',
     'and must not run the script unconfined. `--` ends `phosphor`''s options: what',

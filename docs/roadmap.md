@@ -2557,13 +2557,13 @@ stages, in order, because each needs the one before.
 
 | | what | done when | state |
 | --- | --- | --- | --- |
-| 1 | The language of today: `sub`, `type`, `for each`, `include`, headers of many lines, in colour, folds, outline, completion, F12, errors and breakpoints | the contract runs them on the real host | done on the branch, two rounds of a judge |
-| 2 | The assistant: a conversation beside the program, a draft in memory, a copy that runs confined, accept through the editor | `docs/assistant.md` is true, and a lane drives it against a service that is not one | done on the branch, three rounds of a judge |
+| 1 | The language of today: `sub`, `type`, `for each`, `include`, headers of many lines, in colour, folds, outline, completion, F12, errors and breakpoints | the contract runs them on the real host | done, two rounds of a judge |
+| 2 | The assistant: a conversation beside the program, a draft in memory, a copy that runs confined, accept through the editor | `docs/assistant.md` is true, and a lane drives it against a service that is not one | done, three rounds of a judge |
 | 3 | The assistant sees a program that opens a window. **Phosphor has to change for it:** a command that opens the program, takes its pictures and closes it | a drawing is corrected from its picture | not begun |
 | 4 | The proof: twenty requests in Portuguese against a real model | eighteen good, on the first try or corrected by itself | not begun; it costs money, so the owner says when |
 
-Stage 2 confines a program only with a host that knows `--no-network`, which is on a branch
-of Phosphor and not in its `main`. With an older one the assistant checks and does not run.
+Stage 2 confines a program only with a host that knows `--no-network`: Phosphor's `main`
+since 2026-12-30. With an older one the assistant checks and does not run.
 
 ---
 
