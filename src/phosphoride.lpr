@@ -64,6 +64,8 @@ begin
       D.ReplaceText(Into);
       if TrimRight(AdjustLineBreaks(D.Edit.Lines.Text, tlbsLF)) <> TrimRight(Into) then
         raise Exception.CreateFmt('"%s" over "%s" became "%s"', [Into, From, D.Edit.Lines.Text]);
+      if (Into <> '') and (AdjustLineBreaks(D.WholeText, tlbsLF) <> Into) then
+        raise Exception.CreateFmt('"%s" over "%s" would be saved as "%s"', [Into, From, D.WholeText]);
       D.Edit.Undo;
       if TrimRight(D.Edit.Lines.Text) <> TrimRight(Was) then
         raise Exception.CreateFmt('"%s" over "%s": undone, it is "%s"', [Into, From, D.Edit.Lines.Text]);

@@ -53,7 +53,7 @@ See... shows the lines that come (`+`) and go (`-`). Accept puts the change in t
 and saves the file; a new file is created and opened. `Ctrl+Z` takes it back like anything
 you typed, and breakpoints stay on their lines. **Undo** takes back the whole set that was
 last accepted, in every file of it, and keeps what you typed in other parts since then. A
-file that the AI created and you changed is not removed. What could not be taken back stays
+file that the AI created, and you or another program changed, is not removed. What could not be taken back stays
 in the set, and Undo may be tried again. When another program wrote the file after it was
 opened here, Accept and Undo ask before they save over it.
 

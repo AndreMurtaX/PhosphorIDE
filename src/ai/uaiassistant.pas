@@ -71,6 +71,7 @@ type
     FNotes: String;                    // for the next request
     FTold: String;                     // the notes that went with this one
     FBefore: Integer;                  // the messages that were there before this one
+    FOpen: Boolean;                    // it did not end well, and may go on
     FAsked: String;                    // what the person is being asked for
     FAllowed: Boolean;
     FRefused: TStringList;             // asked in this request, and answered no
@@ -81,6 +82,8 @@ type
     procedure MayUse(const APath: String);
     function Send: TAnswer;
     function LastIsMine: Boolean;
+    function Answered(ACount: Integer): Boolean;
+    procedure Reopen;
     procedure ForgetFrom(ACount: Integer);
     function Look(ARun: Boolean; const AInput: String; out AGood: Boolean): String;
     function UseTool(const AName: String; AInput: TJSONObject): String;
@@ -94,6 +97,9 @@ type
       uaiattach, or nil; it belongs to this one, and needs a request. }
     procedure Ask(const ARequest: String; AAttached: TJSONArray; const AFiles: TAiSources;
       const AWith: TAiSettings);
+    { Would ARequest, or '' to go on, be of the request that did not end? If that one comes
+      back, both do. }
+    function Continues(const ARequest: String): Boolean;
     procedure Stop;
     procedure StopAndWait;
     function Working: Boolean;
@@ -296,6 +302,7 @@ procedure TAiAssistant.Finish(AHow: TAiFinish; AWhy: TFailure; const AWords: Str
 var
   E: TAiEvent;
 begin
+  FOpen := (AHow <> afDone) and not ABack;
   E := Default(TAiEvent);
   E.Kind := aeEnd;
   E.Finish := AHow;
@@ -414,7 +421,67 @@ begin
   FUsage.Output := O.Get('output', Int64(0));
   FCost := O.Get('cost', Double(0));
   ModelFrom(O.Get('model', ''), FWith.Model);
+  Reopen;
   Result := True;
+end;
+
+{ Has the AI said something since ACount? }
+function TAiAssistant.Answered(ACount: Integer): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := ACount to FMessages.Count - 1 do
+    Result := Result or (FMessages.Objects[I].Strings['role'] = 'assistant');
+end;
+
+function TAiAssistant.Continues(const ARequest: String): Boolean;
+begin
+  { WHAT GOES BACK HAS TO GO WHOLE. A picture that the service refuses, in a request that
+    was stopped and sent on, stayed in the conversation and every request after it failed
+    (2026-12-30). }
+  Result := FOpen and ((ARequest = '') or not Answered(FBefore));
+end;
+
+{ Of a conversation that was read: the request that it ended in, if that one has no end. }
+procedure TAiAssistant.Reopen;
+var
+  I, K: Integer;
+
+  function Holds(AIndex: Integer; const AKind: String): Boolean;
+  var
+    C: TJSONArray;
+    N: Integer;
+  begin
+    Result := False;
+    C := FMessages.Objects[AIndex].Arrays['content'];
+    for N := 0 to C.Count - 1 do
+      Result := Result or (TextOf(C.Objects[N], 'type') = AKind);
+  end;
+
+  { Where the AI is asked something, and not told what a tool answered. }
+  function Asks(AIndex: Integer): Boolean;
+  begin
+    Result := (FMessages.Objects[AIndex].Strings['role'] = 'user') and
+      not Holds(AIndex, 'tool_result');
+  end;
+
+begin
+  FOpen := LastIsMine;
+  FFiles := False;
+  FTold := '';
+  FBefore := FMessages.Count;
+  if not FOpen then
+    Exit;
+  I := FMessages.Count - 1;
+  while (I > 0) and not Asks(I) do
+    Dec(I);
+  while (I > 0) and Asks(I - 1) do
+    Dec(I);
+  FBefore := I;
+  if not Answered(I) then
+    for K := I to FMessages.Count - 1 do
+      FFiles := FFiles or Holds(K, 'image') or Holds(K, 'document');
 end;
 
 procedure TAiAssistant.Stop;
@@ -479,8 +546,14 @@ begin
   end;
   FreeAndNil(FThread);
   Changed := FDraft.Sync(AFiles);
-  FBefore := FMessages.Count;
-  FTold := FNotes + Changed;
+  if not Continues(ARequest) then
+  begin
+    FBefore := FMessages.Count;
+    FTold := '';
+    FFiles := False;
+  end;
+  FOpen := True;
+  FTold := FTold + FNotes + Changed;
   Words := '';
   if FMessages.Count = 0 then
     Words := '<files>'#10 + FDraft.Listing + '</files>'#10#10;
@@ -490,7 +563,7 @@ begin
   FNotes := '';
   if Changed <> '' then
     FSeen := False;
-  FFiles := (ARequest <> '') and (AAttached <> nil) and (AAttached.Count > 0);
+  FFiles := FFiles or ((ARequest <> '') and (AAttached <> nil) and (AAttached.Count > 0));
   if ARequest <> '' then
   begin
     Content := AAttached;
@@ -996,8 +1069,7 @@ begin
       if A.Failure <> faNone then
       begin
         { What the service cannot read would stop every request after this one. }
-        Good := (A.Failure = faTooLarge) or
-          (FFiles and (Turn = 1) and (A.Failure = faOther));
+        Good := (A.Failure = faTooLarge) or (FFiles and (A.Failure = faOther));
         if Good then
           ForgetFrom(FBefore);
         Finish(afFailed, A.Failure, A.Words, Good);
@@ -1017,6 +1089,8 @@ begin
         Finish(afFailed, faTooLarge, NoRoom(FWith.Model.Service), True);
         Exit;
       end;
+      { It could read what went with the request. }
+      FFiles := False;
       if FWith.Model.Service <> skAnthropic then
         Tidy(A.Content);
       { The service does not take back an empty message. }

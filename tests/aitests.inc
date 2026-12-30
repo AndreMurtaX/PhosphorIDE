@@ -159,6 +159,10 @@ begin
   CheckEq('413', 'faTooLarge', FailureName(FailureOf(413, '', Words)));
   CheckEq('a prompt that is too long', 'faTooLarge', FailureName(FailureOf(400,
     '{"error":{"type":"invalid_request_error","message":"prompt is too long: 9"}}', Words)));
+  CheckEq('  as OpenAI and those like it say it', 'faTooLarge', FailureName(FailureOf(400,
+    '{"error":{"message":"This model''s maximum context length is 65536 tokens.","code":"invalid_request_error"}}', Words, skDeepSeek)));
+  CheckEq('  and as Ollama does', 'faTooLarge', FailureName(FailureOf(500,
+    '{"error":{"message":"the request exceeds the available context size"}}', Words, skOllama)));
   CheckEq('429', 'faTooMany', FailureName(FailureOf(429, '', Words)));
   CheckEq('529', 'faBusy', FailureName(FailureOf(529, '', Words)));
   CheckEq('400', 'faOther', FailureName(FailureOf(400, '{"error":{"message":"no"}}', Words)));
@@ -652,7 +656,7 @@ var
   T: TTalker;
   O, Body: TJSONObject;
   M: TJSONArray;
-  I: Integer;
+  I, K: Integer;
   Same: Boolean;
   Began: QWord;
   Model: TModelInfo;
@@ -792,10 +796,40 @@ begin
     end;
     I := T.Messages;
     T.Again([Answer([], 'refusal')]);
-    T.Ask('');
-    CheckEqInt('refused when it went on: what was there stays', I, T.Messages);
+    Check('refused when it went on: the whole request comes back', Pos('end:afFailed back', T.Ask('')) > 0);
+    Check('  with its calls and their answers', T.Messages = I - 3);
     T.With_.Host := '';
     T.Yes := False;
+
+    { A picture that is refused, in a request that was stopped and sent on. }
+    I := T.Messages;
+    for K := 1 to 2 do
+    begin
+      T.Again([Answer([Say('Late')], 'end_turn', 6000)]);
+      T.StopAfter := 200;
+      T.Ask('See this', TJSONArray(GetJSON('[{"type":"image","source":{"type":"base64"}}]')));
+      T.StopAfter := 0;
+      T.Again([Reply(400, '{"error":{"message":"bad picture"}}')]);
+      if K = 1 then
+        S := T.Ask('')
+      else
+        S := T.Ask('And this');
+      Check('a picture refused after a Stop comes back', Pos('end:afFailed back', S) > 0);
+      CheckEqInt('  with all that was asked', I, T.Messages);
+    end;
+    T.Again([Answer([Say('Late')], 'end_turn', 6000)]);
+    T.StopAfter := 200;
+    T.Ask('See this', TJSONArray(GetJSON('[{"type":"image","source":{"type":"base64"}}]')));
+    T.StopAfter := 0;
+    O := T.Assistant.AsJson;
+    Check('  and so does one of another day', T.Assistant.FromJson(O) and T.Assistant.Continues(''));
+    O.Free;
+    T.Again([Reply(400, '{"error":{"message":"bad picture"}}')]);
+    T.Ask('');
+    CheckEqInt('  whole', I, T.Messages);
+    T.Again([Answer([Say('Yes.')])]);
+    CheckEq('  and the conversation goes on', 'words[Yes.] usage end:afDone', T.Ask('Without it'));
+    Check('  what ended has nothing to go on with', not T.Assistant.Continues(''));
 
     T.Assistant.Note('the person did something');
     T.Again([Reply(413, '')]);

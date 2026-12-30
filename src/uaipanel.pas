@@ -45,7 +45,7 @@ type
     Typed: String;             // what was in the box when another one was shown
     Asked: String;             // the request that is being worked on
     AskedWith: TAttachments;
-    From: Integer;             // where it begins in Talk
+    From: Integer;             // where it begins in Talk; -1: it was read from a record
     Question: String;          // the file it asks for
     Stepping: Boolean;         // the last thing in Talk is a step
     MayGoOn: Boolean;          // it was stopped, or failed
@@ -91,6 +91,7 @@ type
     procedure Say(ASession: TAiSession; const AWords: String);
     procedure Step(ASession: TAiSession; const AWords: String);
     procedure DropStep(ASession: TAiSession);
+    procedure FindAsked(ASession: TAiSession);
     procedure Keep(ASession: TAiSession);
     function Records: String;
     function Confines: Boolean;
@@ -203,6 +204,7 @@ resourcestring
   SNoFolder = 'its folder could not be made';
   SInTab = '%s has the changes in its tab, and could not be saved.';
   SOnDisk = 'Another program changed %s after it was opened here. Save the text of the tab over it, and lose what that program wrote?';
+  SOthers = 'Another program changed %s after it was accepted, so the file stays.';
   SNotTaken = '%s stays as it was.';
   SForgotten = 'The conversation that %s had was forgotten: this program has its name now.';
   SNotUtf8 = '%s is not in UTF-8, so the assistant cannot read it. Save it in UTF-8 first.';
@@ -572,6 +574,7 @@ begin
     Result.Path := ADoc.FileName;
   Result.Assistant := TAiAssistant.Create(TAiDraft.Create(@ReadText));
   Result.Talk := TTalk.Create;
+  Result.From := -1;
   FSessions.Add(Result);
   if Result.Path = '' then
     Exit;
@@ -648,7 +651,7 @@ end;
 
 procedure TAssistantPanel.DocNamed(ADoc: TEditorDoc);
 var
-  I: Integer;
+  I, K: Integer;
   S, Old: TAiSession;
 begin
   for I := 0 to FSessions.Count - 1 do
@@ -657,8 +660,13 @@ begin
     if (S.Path <> '') or (S.Doc <> ADoc) or ADoc.IsUntitled then
       Continue;
     { The file that was there with this name had a conversation, and it is another one now. }
-    Old := SessionOf(ADoc, False);
-    if (Old <> nil) and (Old <> S) then
+    { By the name, and not by the tab, which finds S again. }
+    Old := nil;
+    for K := 0 to FSessions.Count - 1 do
+      if (TAiSession(FSessions[K]).Path <> '') and
+        (CompareFilenames(TAiSession(FSessions[K]).Path, ADoc.FileName) = 0) then
+        Old := TAiSession(FSessions[K]);
+    if Old <> nil then
     begin
       if FNow = Old then
         ShowSession(nil);
@@ -912,6 +920,23 @@ begin
   Result := FConfines;
 end;
 
+{ The last request of a conversation that was read. }
+procedure TAssistantPanel.FindAsked(ASession: TAiSession);
+begin
+  ASession.From := ASession.Talk.Count;
+  ASession.Asked := '';
+  while ASession.From > 0 do
+  begin
+    Dec(ASession.From);
+    if ASession.Talk[ASession.From].Who = spPerson then
+    begin
+      ASession.Asked := ASession.Talk[ASession.From].Words;
+      Exit;
+    end;
+  end;
+  ASession.From := ASession.Talk.Count;
+end;
+
 procedure TAssistantPanel.Ask(ASession: TAiSession; const AWords: String;
   const AWith: TAttachments);
 var
@@ -951,9 +976,20 @@ begin
   W.Copies := Records + 'copies';
   W.Seconds := RunSeconds;
   Words := AdjustLineBreaks(Trim(AWords), tlbsLF);
-  ASession.From := ASession.Talk.Count;
-  ASession.Asked := Words;
-  ASession.AskedWith := AWith;
+  if ASession.Assistant.Continues(Words) then
+  begin
+    if ASession.From < 0 then
+      FindAsked(ASession);
+    if Words <> '' then
+      ASession.Asked := Trim(ASession.Asked + #10#10 + Words);
+    ASession.AskedWith := Concat(ASession.AskedWith, AWith);
+  end
+  else
+  begin
+    ASession.From := ASession.Talk.Count;
+    ASession.Asked := Words;
+    ASession.AskedWith := AWith;
+  end;
   ASession.Stepping := False;
   ASession.Question := '';
   ASession.MayGoOn := False;
@@ -1090,7 +1126,8 @@ begin
       afFailed: Say(ASession, Format(SFailed, [E.Words]));
     end;
   end;
-  ASession.AskedWith := nil;
+  if E.Back or (E.Finish = afDone) then
+    ASession.AskedWith := nil;
   ASession.Assistant.Refresh(SourcesOf(ASession));
   Keep(ASession);
   ShowAll;
@@ -1393,6 +1430,7 @@ begin
         C.Created := False;
         if not ReadText(C.FullPath, C.Old) then
           Continue;
+        C.Old := AdjustLineBreaks(C.Old, tlbsLF);
       end;
       Good := Place(ASession, C.FullPath, C.New);
     end;
@@ -1443,7 +1481,12 @@ begin
       if C.Created then
       begin
         { Nothing of the person goes with it. }
-        if TrimRight(Current) = TrimRight(C.New) then
+        if (FWindow.DocOf(C.FullPath) <> nil) and FWindow.DocOf(C.FullPath).ChangedOnDisk then
+        begin
+          Say(S, Format(SOthers, [C.Path]));
+          Said := True;
+        end
+        else if TrimRight(Current) = TrimRight(C.New) then
         begin
           Good := DeleteFileUTF8(C.FullPath);
           if Good and (FWindow.DocOf(C.FullPath) <> nil) then

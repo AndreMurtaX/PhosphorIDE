@@ -471,6 +471,9 @@ begin
       else
         FEdit.TextBetweenPoints[Point(1, 1), EndOf(Last)] := '';
     end;
+    { An editor with no line gets one more than was given to it. }
+    if (Next <> nil) and (FEdit.Lines.Count = Length(Next) + 1) then
+      FEdit.TextBetweenPoints[EndOf(Length(Next)), EndOf(Length(Next) + 1)] := '';
   finally
     FEdit.EndUndoBlock;
     FEdit.EndUpdate;

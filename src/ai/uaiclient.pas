@@ -135,10 +135,10 @@ uses
 
 resourcestring
   SNetwork = 'Could not reach %s: %s. Nothing was lost: check the internet connection and send it again.';
-  SKey = '%s did not accept the key. Nothing was lost: set another one with the button Key, and send it again.';
+  SKey = '%s did not accept the key. Nothing was lost: set another one in the settings of the assistant, and send it again.';
   SCredit = 'The account of %s has no credit left, or its payment has a problem. Add credit at %s, and send it again.';
   SDenied = 'The account of %s does not allow this: %s';
-  SModel = 'This model is not available to the account. Choose another one below.';
+  SModel = 'This model is not available to the account. Choose another one in the settings of the assistant.';
   STooLarge = 'The conversation is too large for the service, and your request came back. Accept what you want to keep, and begin another one with New.';
   STooMany = '%s asked to wait: too many requests in a short time. Send it again in a minute.';
   SSpending = 'The Anthropic account reached its spending limit. Raise it at platform.claude.com, in Limits, or wait for the next month.';
@@ -297,6 +297,20 @@ begin
   Result.Sees := True;
 end;
 
+{ Each service has its own words for a conversation that does not fit. }
+function SaysTooLong(const Body: string): Boolean;
+const
+  Ways: array[0..6] of string = ('prompt is too long', 'context_length_exceeded',
+    'context length', 'context window', 'context size', 'context limit', 'too many tokens');
+var
+  S, Low: string;
+begin
+  Result := False;
+  Low := LowerCase(Body);
+  for S in Ways do
+    Result := Result or (Pos(S, Low) > 0);
+end;
+
 function FailureOf(Status: Integer; const Body: string; out Words: string; Kind: TServiceKind): TFailure;
 var
   O, E: TJSONObject;
@@ -322,7 +336,8 @@ begin
     Result := faDenied
   else if (Status = 404) or (What = 'not_found_error') then
     Result := faModel
-  else if (Status = 413) or (What = 'request_too_large') or (Pos('prompt is too long', Said) > 0) then
+  else if (Status = 413) or (What = 'request_too_large') or
+    ((Status <> 429) and SaysTooLong(Body)) then
     Result := faTooLarge
   else if (Status = 429) or (What = 'rate_limit_error') then
     Result := faTooMany
