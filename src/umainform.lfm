@@ -736,6 +736,21 @@ object FrmMain: TFrmMain
         Action = ActDebugWhy
       end
     end
+    object MnuAssistant: TMenuItem
+      Caption = '&Assistant'
+      object MnuAssistantShow: TMenuItem
+        Action = ActAssistant
+      end
+      object MnuAssistantExplain: TMenuItem
+        Action = ActAssistantExplain
+      end
+      object MnuAssistantChange: TMenuItem
+        Action = ActAssistantChange
+      end
+      object MnuAssistantFix: TMenuItem
+        Action = ActAssistantFix
+      end
+    end
     object MnuTools: TMenuItem
       Caption = '&Tools'
       object MnuPreferences: TMenuItem
@@ -964,6 +979,27 @@ object FrmMain: TFrmMain
     object ActDebugWhy: TAction
       Caption = '&What can this debugger do?'
       OnExecute = ActDebugWhyExecute
+    end
+    object ActAssistant: TAction
+      Caption = '&Open or Close'
+      Hint = 'Say what the program should do, and see what the AI would change'
+      OnExecute = ActAssistantExecute
+      ShortCut = 113
+    end
+    object ActAssistantExplain: TAction
+      Caption = '&Explain These Lines'
+      Hint = 'The assistant says what the selected lines do'
+      OnExecute = ActAssistantExplainExecute
+    end
+    object ActAssistantChange: TAction
+      Caption = '&Change These Lines...'
+      Hint = 'The selected lines go to the box of the assistant'
+      OnExecute = ActAssistantChangeExecute
+    end
+    object ActAssistantFix: TAction
+      Caption = '&Fix This Problem'
+      Hint = 'The row chosen in Problems goes to the assistant'
+      OnExecute = ActAssistantFixExecute
     end
     object ActPreferences: TAction
       Caption = '&Preferences...'

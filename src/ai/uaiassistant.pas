@@ -97,6 +97,9 @@ type
     function Working: Boolean;
     { The next thing that happened. }
     function Take(out E: TAiEvent): Boolean;
+    { What the person changed since the last request, for the draft to have it before its
+      changes are shown or accepted. Not while it works. }
+    procedure Refresh(const AFiles: TAiSources);
     { To the question of an aeAsk. In the thread that owns the texts of the person. }
     procedure Answer(AYes: Boolean);
     { For the AI to know in the next request. }
@@ -324,6 +327,19 @@ end;
 function TAiAssistant.Working: Boolean;
 begin
   Result := (FThread <> nil) and not FThread.Finished;
+end;
+
+procedure TAiAssistant.Refresh(const AFiles: TAiSources);
+var
+  Changed: String;
+begin
+  if Working then
+    Exit;
+  Changed := FDraft.Sync(AFiles);
+  if Changed = '' then
+    Exit;
+  FNotes := FNotes + Changed;
+  FSeen := False;
 end;
 
 procedure TAiAssistant.Note(const AWords: String);

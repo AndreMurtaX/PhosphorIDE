@@ -59,21 +59,21 @@ takes its events from a timer. The program is never touched before the person ac
 package fails at once with its own error code; named in `--help`, in `docs/libraries/http.md`
 and in `docs/embedding.md`. `HttpNetworkOff: Boolean` in `PhosphorHttpLib`, set by the host only.
 
-- [ ] Test in `phosphorhttptest`: with it on, `http_get$` of a server this test opened
+- [x] Test in `phosphorhttptest`: with it on, `http_get$` of a server this test opened
   answers `""`, `http_error()` is the new code, and the server saw no connection.
-- [ ] Implement, run Phosphor's own gates, commit, push the branch. `main` waits for the owner.
+- [x] Implement, run Phosphor's own gates, commit, push the branch. `main` waits for the owner.
 
 ### Task 2: services, keys and the connection
 
 **Produces:** `TServiceKind`, `TModelInfo`, `TModels`, `ReadSecret/WriteSecret/DeleteSecret/Wipe`,
 `TAiClient.Send(Body: TJSONObject): TAnswer`, `.Fetch(...)`, `.Stop`, `TEventReader`, `TUsage`, `TFailure`.
 
-- [ ] Tests: events cut at every byte give the same content; a tool call whose JSON is cut
+- [x] Tests: events cut at every byte give the same content; a tool call whose JSON is cut
   becomes `INVALID_JSON`; each status gives its failure; `WithoutKey` takes the key out;
   `IsThisComputer` refuses `http://127.0.0.1:1@evil`; a key of one service is told from
   another; a simulated service answers, answers 429 with a wait, closes in the middle, and
   redirects, and **the key is not sent to the second address**; Stop ends a wait in under 2 s.
-- [ ] Implement, commit.
+- [x] Implement, commit.
 
 ### Task 3: the draft
 
@@ -82,53 +82,53 @@ and in `docs/embedding.md`. `HttpNetworkOff: Boolean` in `PhosphorHttpLib`, set 
 `Remove`, `Changes: TAiChanges`, `Accepted`, `Undone`, `Discard`, `Permit(Path)`,
 `IncludeDefect: String`, `Materialize(Folder)`, `CanRun`. `EAiAsk` (a file that needs a yes).
 
-- [ ] Tests: the root is the nearest folder that holds everything; `..`, a drive, a hidden
+- [x] Tests: the root is the nearest folder that holds everything; `..`, a drive, a hidden
   name, `x.db`, `id_rsa`, `a.pem` are refused; a file of the folder that is not of the
   program raises `EAiAsk`, for reading and for writing over it; `include "secret.txt"` written
   by the AI is a defect before anything is compiled; an edit whose text is there twice is
   refused; a program changed by the person after the AI changed it is said, and marked
   `Moved`; no name gives `program.bas`.
-- [ ] Implement, commit.
+- [x] Implement, commit.
 
 ### Task 4: running the copy
 
 **Produces:** `RunConfined(const What: TRunRequest; out Said: String): TRunEnd`, and
 `StopRun`. `TRunEnd = (reDone, reTooLong, reTooMuch, reStopped)`.
 
-- [ ] Tests, in `phosphorcontract`: a good program; an error, with its line; a loop without
+- [x] Tests, in `phosphorcontract`: a good program; an error, with its line; a loop without
   end is stopped at the limit; 100 MB of output is cut; `input` with and without lines; a write
   outside the copy fails, to an absolute path and through `..`; `http_get$` fails; no variable
   of the environment that looks like a key is seen by the child.
-- [ ] Implement: low integrity and a job (Windows), Landlock (Linux), `sandbox-exec` (macOS),
+- [x] Implement: low integrity and a job (Windows), Landlock (Linux), `sandbox-exec` (macOS),
   and `--sandbox --no-network` on all. A host without `--no-network` only checks. Commit.
 
 ### Task 5: what the AI knows
 
 **Produces:** `AiGuide: String`, `AiLookUp(const Name: String): String`.
 
-- [ ] `tools/gen-guide.py ../Phosphor [--check]`, from the reference and the library pages.
-- [ ] Tests: the guide is under 40 KB; every fenced program in it compiles (contract);
+- [x] `tools/gen-guide.py ../Phosphor [--check]`, from the reference and the library pages.
+- [x] Tests: the guide is under 40 KB; every fenced program in it compiles (contract);
   no `REM` and no `endif` in it; `AiLookUp('left$')` has its signature; every built-in has an answer.
-- [ ] Both build scripts run `--check`. Commit.
+- [x] Both build scripts run `--check`. Commit.
 
 ### Task 6: the conversation with the service
 
 **Produces:** `TAiAssistant.Ask/Stop/Answer/Take/AsJson/FromJson`, events
 `aeWords aeStep aeBad aeAsk aeUsage aeEnd`; `TTalk`; `KeepTalk/KeptTalk/ForgetTalk`.
 
-- [ ] Tests with the simulated service: write, check, correct, end; a refusal takes the
+- [x] Tests with the simulated service: write, check, correct, end; a refusal takes the
   request out; the limit of errors; Stop in the middle and go on; a question answered no; a
   conversation saved and read; no key in the record.
-- [ ] Implement, commit.
+- [x] Implement, commit.
 
 ### Task 7: the panel
 
-- [ ] Panel at the right, F2, View menu; cards painted by us; request box, attach, Send/Stop,
+- [x] Panel at the right, F2, View menu; cards painted by us; request box, attach, Send/Stop,
   model, key, cost; first-time notice of what goes to the service.
-- [ ] `Explain`, `Change` over a selection; `Fix with AI` on a row of Problems.
-- [ ] Differences by file, accept or discard, one or all; accept through the editor, save,
+- [x] `Explain`, `Change` over a selection; `Fix with AI` on a row of Problems.
+- [x] Differences by file, accept or discard, one or all; accept through the editor, save,
   Undo for the set.
-- [ ] `--selftest` constructs all of it. A lane script drives it on a virtual screen
+- [x] `--selftest` constructs all of it. A lane script drives it on a virtual screen
   against a simulated service. Commit.
 
 ### Task 8: proof
@@ -136,3 +136,14 @@ and in `docs/embedding.md`. `HttpNetworkOff: Boolean` in `PhosphorHttpLib`, set 
 - [ ] The five gates on Windows, Ubuntu 24.04, Ubuntu 26.04 and macOS.
 - [ ] An independent judge; three rounds at most. Documents: README, `docs/assistant.md`,
   `docs/building.md`, CLAUDE.md.
+
+## What came out different
+
+- The host is reached by a third class, `TAiRunner`, because neither of the two there can
+  confine a child. CLAUDE.md says so now.
+- A file outside the program is asked for with an event and an answer, not with a dialog
+  from the thread.
+- The guide has a unit that reads it, `uailookup.pas`, and the cards one that paints them,
+  `uaitalkview.pas`.
+- The commands are in a menu of their own, `Assistant`: there is no View menu.
+- Differences and attachments were written here, and not taken from OctaFlex.

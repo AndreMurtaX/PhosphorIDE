@@ -125,6 +125,7 @@ Windows editor and `Set-Content -Encoding utf8` writes a BOM.
 | `Ctrl+G`   | Go to Line; `Ctrl+F` / `F3` / `Ctrl+R` find, find next, replace  |
 | `Ctrl+Shift+F` | Find in Files -- searches a directory tree, not the buffer  |
 | `F12` `Ctrl+Shift+O` | Go to Definition; Outline -- the functions in this buffer |
+| `F2`       | Assistant -- opens it, goes to its box, and from there closes it  |
 | `Ctrl+Shift+R` | REPL -- a prompt whose variables persist across lines      |
 | `Ctrl+N` `Ctrl+O` `Ctrl+S` `Ctrl+Shift+S` `Ctrl+W` `Ctrl+Q` | new, open, save, save as, close tab, exit |
 
@@ -295,6 +296,15 @@ The kinds are all there is to show — the registry stores argument kinds and no
 parameter names — and a name whose arities are assembled at run time, or which
 the compiler handles as a special form, shows nothing rather than something
 invented.
+
+## The assistant
+
+`F2` opens a panel where you say what the program should do, and an AI writes it: with your
+own key of Anthropic, OpenRouter or DeepSeek, or with a model of Ollama in your computer. It
+checks what it wrote with `phosphor`, runs it in a confined copy, corrects it, and shows the
+differences. Nothing changes in your files before you accept, and one Undo takes back the
+whole set. [`docs/assistant.md`](docs/assistant.md) says what leaves your computer and how
+the copy is kept in.
 
 ## Find in files
 

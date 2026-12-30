@@ -34,7 +34,7 @@ unit ueditordoc;
 interface
 
 uses
-  Classes, SysUtils, Controls, SynEdit, LazSynEditText, SynEditFoldedView,
+  Classes, SysUtils, Types, Controls, SynEdit, SynEditTypes, LazSynEditText, SynEditFoldedView,
   ubreakpoints, utextfile;
 
 type
@@ -96,6 +96,13 @@ type
 
       AND IT GIVES THE FILE BACK THE LINE ENDINGS IT CAME WITH. See the body. }
     procedure SaveToFile(const APath: String);
+
+    { The bytes that SaveToFile would write. }
+    function WholeText: String;
+    { Another text in the place of this one, as an edit of the person would be: Ctrl+Z
+      takes it back in one step, and only the lines that differ are touched, so that the
+      breakpoints and the folds of the others stay. }
+    procedure ReplaceText(const AText: String);
 
     { The tab's caption: the file's name, or `untitled-3`, with a leading `*`
       while there are unsaved changes. }
@@ -181,7 +188,7 @@ type
 implementation
 
 uses
-  LazFileUtils;
+  LazFileUtils, uaidiff;
 
 type
   { A descendant declared for one reason: to reach TSynEdit's PROTECTED
@@ -382,6 +389,66 @@ begin
     two tabs under two names, each unaware of the other's edits. }
   FFileName := ExpandFileNameUTF8(APath);
   FEdit.Modified := False;
+end;
+
+function TEditorDoc.WholeText: String;
+begin
+  Result := JoinLines(FEdit.Lines, FShape);
+end;
+
+procedure TEditorDoc.ReplaceText(const AText: String);
+var
+  Now, Next, Part: TStringArray;
+  Parts: TDiffParts;
+  I, First, Last: Integer;
+  Text: String;
+  Were: TSynEditorOptions;
+
+  function EndOf(ALine: Integer): TPoint;
+  begin
+    Result := Point(Length(FEdit.Lines[ALine - 1]) + 1, ALine);
+  end;
+
+begin
+  Text := AdjustLineBreaks(AText, tlbsLF);
+  Next := LinesOf(Text);
+  Now := FEdit.Lines.ToStringArray;
+  if Now = nil then
+    Now := LinesOf('');
+  Parts := DiffOf(Now, Next);
+  { The spaces at the end of a line are of who wrote them. }
+  Were := FEdit.Options;
+  FEdit.Options := Were - [eoTrimTrailingSpaces];
+  FEdit.BeginUpdate;
+  FEdit.BeginUndoBlock;
+  try
+    { From the last to the first, so that the numbers of the ones above stay true. }
+    for I := High(Parts) downto 0 do
+    begin
+      First := Parts[I].OldFirst + 1;
+      Last := Parts[I].OldFirst + Parts[I].OldCount;
+      Part := Copy(Next, Parts[I].NewFirst, Parts[I].NewCount);
+      Text := String.Join(LineEnding, Part);
+      if (Parts[I].OldCount > 0) and (Part <> nil) then
+        FEdit.TextBetweenPoints[Point(1, First), EndOf(Last)] := Text
+      else if (Part <> nil) and (First <= FEdit.Lines.Count) then
+        FEdit.TextBetweenPoints[Point(1, First), Point(1, First)] := Text + LineEnding
+      else if Part <> nil then
+        FEdit.TextBetweenPoints[EndOf(First - 1), EndOf(First - 1)] := LineEnding + Text
+      else if Last < FEdit.Lines.Count then
+        FEdit.TextBetweenPoints[Point(1, First), Point(1, Last + 1)] := ''
+      else if First > 1 then
+        FEdit.TextBetweenPoints[EndOf(First - 1), EndOf(Last)] := ''
+      else
+        FEdit.TextBetweenPoints[Point(1, 1), EndOf(Last)] := '';
+    end;
+  finally
+    FEdit.EndUndoBlock;
+    FEdit.EndUpdate;
+    FEdit.Options := Were;
+  end;
+  if AText <> '' then
+    FShape.FinalNewline := AText[Length(AText)] in [#10, #13];
 end;
 
 procedure TEditorDoc.SaveToFile(const APath: String);

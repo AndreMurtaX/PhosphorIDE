@@ -1,7 +1,7 @@
 ﻿# PhosphorIDE -- working rules
 
 PhosphorIDE is a small desktop editor for **Phosphor BASIC**, written in Free Pascal
-against Lazarus 3.6 or 4.8 with FPC 3.2.2, and the LCL and SynEdit. Windows and Linux, MIT, by
+against Lazarus 3.6 or 4.8 with FPC 3.2.2, and the LCL and SynEdit. Windows, Linux and macOS, MIT, by
 AndreMurtaX. It edits `.bas` files in tabs with a purpose-built highlighter, and it
 drives the `phosphor` binary from the sibling repository
 (<https://github.com/AndreMurtaX/Phosphor>) to run, check, compile and pack them. It is
@@ -29,7 +29,10 @@ Concretely, this forbids:
   `TPhosphorRunner` (`src/core/uphosphorrun.pas`); the two synchronous questions the
   editor asks a binary about *itself* (`--version`, `--help`) go through
   `RunAndCapture` (`src/core/uphosphorhost.pas:98`), which blocks and therefore carries
-  a 5000 ms deadline. There is no third way in.
+  a 5000 ms deadline. **The third way is `TAiRunner`** (`src/ai/uairun.pas`), for a program
+  that the assistant wrote and nobody read: it confines the child, which neither of the
+  other two can, and it blocks, so only the assistant's own thread calls it. There is no
+  fourth.
 
 If a feature seems to need the engine linked, it needs a protocol instead. See PDBP
 below.
@@ -44,21 +47,22 @@ Nothing is done on a claim. An increment is complete when all five hold:
    pass `-vewn` in `CustomOptions`; a note is a defect until proven cosmetic, and it is
    never suppressed.
 2. **Two binaries, and they answer different questions.**
-   `bin/phosphoridetest` is **all green** -- 1178 checks on Windows and 1170 on Linux and macOS on 2026-12-30, exit 0: the
-   eight are about servers and drives, which only Windows has. The count is
+   `bin/phosphoridetest` is **all green** -- 1443 checks on Windows and 1430 on Linux and macOS on 2026-12-30, exit 0: the
+   thirteen are about servers and drives, which only Windows has. The count is
    printed; if it went down, something was deleted. It is HERMETIC: it spawns
    nothing, needs no other repository, and runs the same on a machine that has
    never seen Phosphor. Keep it that way.
 
    `bin/phosphorcontract` runs the **real `phosphor` binary** and asserts the
-   shapes this editor parses -- 172 checks on Windows and macOS and 173 on Linux on
-   2026-12-30, and the difference is deliberate: whether an echoed path is case-folded is a
+   shapes this editor parses -- 244 checks on Windows and 245 on Linux on
+   2026-12-30 with a host that knows `--no-network`, 213 on Windows with one that does not.
+   The one more on Linux is deliberate: whether an echoed path is case-folded is a
    question that only exists on a case-insensitive filesystem, so the same
    property is asserted through a refusal on the other one. Everything in the other program
    tests `uphosphormsg.pas` against strings THIS repository wrote down; this one
    is the only thing that notices when the host rewords a message, renumbers an
    exit code or moves a diagnostic to stdout, each of which silently breaks
-   jump-to-error while all 1178 of those checks stay green. It **exits 77 and says
+   jump-to-error while all 1443 of those checks stay green. It **exits 77 and says
    so** when no host is found, because a check that quietly does not run reads as
    a pass; `--require-host` removes the skip, and CI passes it because the binary
    is built two steps earlier there.
@@ -180,7 +184,7 @@ session (`DISPLAY=:0` with the mutter Xwayland cookie in `XAUTHORITY`) rather th
 xvfb. The `xvfb-run` form above is still the one CI uses and is still the one nobody
 has watched; a session and a virtual framebuffer are not quite the same thing.
 
-`src/phosphoride.lpr:40-41` says `scripts/build.ps1` runs the selftest after
+`src/phosphoride.lpr:92-93` says `scripts/build.ps1` runs the selftest after
 `lazbuild`, and it does. Both scripts exist and both have been run: `build.ps1` on
 Windows and `build.sh` on Ubuntu, each green end to end. ~~What remains unmeasured is
 narrower again: the **`xvfb-run` branch** of `build.sh`, and nothing else.~~ **Nothing in
@@ -265,6 +269,13 @@ the bar.
   both, so nothing is drawn in near-black or near-white alone and outlines are mid grey.
   A dark outline on a dark toolbar is an icon nobody can see, and that is not a build
   failure either.
+- **`src/ai/uaiguide.pas` is GENERATED. Never hand-edit it.** It is what the assistant is
+  told of the language, taken from Phosphor's own pages by `python tools/gen-guide.py
+  ../Phosphor`, and both build scripts run its `--check`.
+- **NOTHING OF THE PERSON CHANGES BEFORE THEY ACCEPT.** The assistant works on a draft in
+  memory, and `TAssistantPanel.Place` is the one door out of it: through the tab, as an
+  edit, then the usual save. Its key is in the keyring or in memory, and never in a file, a
+  log, a record or a message. `docs/assistant.md` says it to the person; keep both true.
 - **`src/core/uphosphorlang.pas` is GENERATED. Never hand-edit it.** Rewrite it with
   `python tools/gen-keywords.py ../Phosphor`. Its 60 keywords, 576 core, 308 package
   and 460 GUI built-ins are facts about the *other* repository; a hand edit puts them
@@ -478,7 +489,7 @@ the bar.
   already knows that Windows is case-insensitive and Linux is not, which is one fewer
   platform rule spelled out by hand. Three sites depend on it:
   `uphosphorhost.pas:223` (de-duplicating host candidates),
-  `uphosphorsettings.pas:308` (the recent list) and `umainform.pas:1077` (is this file
+  `uphosphorsettings.pas:335` (the recent list) and `umainform.pas:1123` (is this file
   already open -- get it wrong and two tabs of one file quietly diverge).
 - **A discovered host path is never written back to the settings.** Empty `HostPath`
   means "search on every start". Writing a lucky guess back freezes a decision the user
@@ -516,7 +527,7 @@ marked 2026-09-16 were paid for driving it.
   window creates its first tab from `FormCreate`, before it is on screen, so the file
   named on the command line was reported as unopenable with the focus error as its
   reason. Focus is asked for once there is somewhere to put it: `FormShow` does it.
-  (`umainform.pas:452-464`.)
+  (`umainform.pas:465-477`.)
 - **A test program that links the LCL but must run headless names the widgetset unit
   directly.** `InterfaceBase` plus `Win32Int`/`Gtk2Int`, never `Interfaces`, whose
   initialisation opens the display before `main`. The technique is Phosphor's and the

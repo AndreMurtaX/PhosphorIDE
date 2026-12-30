@@ -814,3 +814,133 @@ begin
     DeleteDirectory(Folder, False);
   end;
 end;
+
+{ ----------------------------------------- the differences, what goes with a request - }
+
+procedure TestAiDiff;
+
+  { The new text, made of the old one and the parts. }
+  function Applied(const AOld, ANew: String): String;
+  var
+    A, B, C: TStringArray;
+    P: TDiffPart;
+    I, At: Integer;
+  begin
+    A := LinesOf(AOld);
+    B := LinesOf(ANew);
+    C := nil;
+    At := 0;
+    for P in DiffOf(A, B) do
+    begin
+      for I := At to P.OldFirst - 1 do
+        Insert(A[I], C, Length(C));
+      for I := P.NewFirst to P.NewFirst + P.NewCount - 1 do
+        Insert(B[I], C, Length(C));
+      At := P.OldFirst + P.OldCount;
+    end;
+    for I := At to High(A) do
+      Insert(A[I], C, Length(C));
+    Result := String.Join(#10, C);
+  end;
+
+  function Shown(const AOld, ANew: String; AAround: Integer): String;
+  const
+    Marks: array[TDiffKind] of Char = (' ', '-', '+', '~');
+  var
+    L: TDiffLine;
+  begin
+    Result := '';
+    for L in DiffLines(AOld, ANew, AAround) do
+      Result := Result + Marks[L.Kind] + L.Text + '|';
+  end;
+
+var
+  I, K, Plus, Minus: Integer;
+  A, B: String;
+  Good: Boolean;
+begin
+  Group('uaidiff: what changed');
+  CheckEqInt('an empty text has a line', 1, Length(LinesOf('')));
+  CheckEqInt('a last break begins no other', 2, Length(LinesOf('a'#10'b'#10)));
+  CheckEqInt('  but an empty line is one', 3, Length(LinesOf('a'#10'b'#10#10)));
+  CheckEqInt('the same text has no part', 0, Length(DiffOf(LinesOf('a'#10'b'), LinesOf('a'#10'b'))));
+  CheckEq('one line for another', '~| b|-c|+x| d|~|', Shown('a'#10'b'#10'c'#10'd'#10'e', 'a'#10'b'#10'x'#10'd'#10'e', 1));
+  CheckEq('a line in the middle', '~|+x|~|', Shown('a'#10'b', 'a'#10'x'#10'b', 0));
+  CheckEq('two changes that are near share what is between', '-a|+x| b|-c|+y|', Shown('a'#10'b'#10'c', 'x'#10'b'#10'y', 3));
+  CheckEq('a new file', '+a|+b|', Shown('', 'a'#10'b'#10, 3));
+  CheckEq('one that was emptied', '-a|', Shown('a'#10, '', 3));
+  CountChanges('a'#10'b'#10'c', 'a'#10'x'#10'y'#10'c', Plus, Minus);
+  Check('counted', (Plus = 2) and (Minus = 1));
+
+  { Few letters, so that lines repeat. }
+  RandSeed := 7;
+  Good := True;
+  for I := 1 to 3000 do
+  begin
+    A := '';
+    B := '';
+    for K := 1 to Random(12) do
+      A := A + Chr(97 + Random(3)) + #10;
+    for K := 1 to Random(12) do
+      B := B + Chr(97 + Random(3)) + #10;
+    if Applied(A, B) <> String.Join(#10, LinesOf(B)) then
+      Good := False;
+  end;
+  Check('over the old text it always makes the new one', Good);
+  A := '';
+  B := '';
+  for I := 1 to 6000 do
+  begin
+    A := A + 'a' + IntToStr(I) + #10;
+    B := B + 'b' + IntToStr(I) + #10;
+  end;
+  Check('  and of large texts too', Applied(A, B) = String.Join(#10, LinesOf(B)));
+end;
+
+procedure TestAiAttach;
+const
+  Png = #$89'PNG'#13#10#$1A#10'rest';
+var
+  A: TAttachments;
+  B: TJSONArray;
+  M: TModelInfo;
+
+  function Defect(const AName, ABytes: String): Boolean;
+  begin
+    Result := False;
+    try
+      AttachmentOf(AName, ABytes);
+    except
+      on E: EAiAttach do
+        Result := Pos(AName, E.Message) > 0;
+    end;
+  end;
+
+begin
+  Group('uaiattach: what goes with a request');
+  A := nil;
+  Insert(AttachmentOf('a.txt', Png), A, 0);
+  Check('a picture is one by its bytes', (A[0].Kind = akPicture) and (A[0].Media = 'image/png'));
+  Insert(AttachmentOf('b.pdf', '%PDF-1.7 x'), A, 1);
+  Check('so is a PDF', A[1].Kind = akDocument);
+  Insert(AttachmentOf('c "1".csv', 'pre'#$E7'o'#13#10), A, 2);
+  CheckEq('a text of an older Windows', 'pre'#$C3#$A7'o'#13#10, A[2].Data);
+  CheckEq('one in UTF-16', 'a'#$C3#$A7, AttachmentOf('d', #$FF#$FE'a'#0#$E7#0).Data);
+  CheckEq('one with a mark at the start', 'a', AttachmentOf('d', #$EF#$BB#$BF'a').Data);
+  Check('what is nothing of these is refused', Defect('x.exe', 'MZ'#0#1));
+  Check('  and what is empty', Defect('e.txt', ''));
+  Check('  and a picture that is too large', Defect('p.png', Png + StringOfChar('x', MostPicture)));
+  Check('  and such a text', Defect('t.txt', StringOfChar('x', MostText + 1)));
+  B := BlocksOf(A);
+  CheckEq('a picture goes in base64', 'iVBORw0KGgpyZXN0', B.Objects[0].Objects['source'].Strings['data']);
+  CheckEq('a PDF is a document', 'document', B.Objects[1].Strings['type']);
+  CheckEq('a text has its name', '<attached name="c _1_.csv">'#10'pre'#$C3#$A7'o'#10#10'</attached>',
+    B.Objects[2].Strings['text']);
+  B.Free;
+  Check('nothing is nil', BlocksOf(nil) = nil);
+  CheckEq('the names', 'a.txt, b.pdf, c "1".csv', NamesOf(A));
+  M := ClaudeModel(0);
+  CheckEq('Claude takes all of it', '', AttachDefect(A, M));
+  M.Sees := False;
+  Check('one that does not see says so', Pos(M.Name, AttachDefect(A, M)) > 0);
+end;

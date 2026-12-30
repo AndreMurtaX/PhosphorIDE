@@ -268,6 +268,33 @@ tab() {
     fi
 }
 
+# `press <name>` -- click a button where it is. `tab` without the last question, which
+# only a tab answers.
+press() {
+    local xy
+    ASSERTIONS=$((ASSERTIONS + 1))
+    if ! xy=$(python3 "$HERE/readtext.py" --where "$1" 2>/dev/null); then
+        echo "PRESS FAIL nothing showing is named: $1"
+        FAILURES=$((FAILURES + 1))
+        return
+    fi
+    printf 'click %s\n' "$xy" | "$HERE/xdrive" "$WIN" nofocus >/dev/null
+    echo "PRESS OK  $1 at $xy"
+}
+
+# `disk <needle>` and `nodisk <needle>` -- what the FILE says, for what an editor
+# control does not tell the accessibility bus.
+disk() {
+    ASSERTIONS=$((ASSERTIONS + 1))
+    if grep -qF -- "$1" "$fixture"; then
+        [ "$2" = yes ] && echo "DISK OK   $1" && return
+    else
+        [ "$2" = no ] && echo "DISK OK   not there: $1" && return
+    fi
+    echo "DISK FAIL ($2) $1"
+    FAILURES=$((FAILURES + 1))
+}
+
 # `dump` -- PRINT EVERY SHOWING CONTROL, for writing a case rather than running
 # one. The counterpart of the Windows driver's `memo`, and wider: that one prints
 # the Output pane, this prints anything with text on it. It asserts NOTHING and
@@ -354,6 +381,9 @@ while IFS= read -r line; do
         text\ *) flush; text "${line#text }" ;;
         menu\ *) flush; menu "${line#menu }" ;;
         tab\ *) flush; tab "${line#tab }" ;;
+        press\ *) flush; press "${line#press }" ;;
+        disk\ *) flush; disk "${line#disk }" yes ;;
+        nodisk\ *) flush; disk "${line#nodisk }" no ;;
         dump) flush; dump ;;
         unassertable\ *) flush; unassertable "${line#unassertable }" ;;
         drag\ *) flush; drag ${line#drag } ;;

@@ -453,8 +453,8 @@ unit's initialization section can start a thread.
 
 **`CompareFilenames`, never `=` or `SameText`, for paths.** The LazUtils function already
 knows that Windows is case-insensitive and Linux is not. Two behaviours depend on getting
-this right: "is this file already open in a tab" (`src/umainform.pas:1077`) and the
-recent-files list (`src/core/uphosphorsettings.pas:308`). Compare with `=` and Windows
+this right: "is this file already open in a tab" (`src/umainform.pas:1123`) and the
+recent-files list (`src/core/uphosphorsettings.pas:335`). Compare with `=` and Windows
 opens one file into two tabs; compare with `SameText` and Linux merges two genuinely
 different files.
 

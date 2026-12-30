@@ -35,7 +35,7 @@ uses
   SynEditHighlighter,
   usynphosphor, uphosphorlang, udebugproto, udebugsession, uphosphoricons,
   uphosphorcomplete, uphosphoroutline, uphosphorprogram, uphosphorrepl, ufindinfiles,
-  uphosphorfold,
+  uphosphorfold, uaipanel,
   SynCompletion;
 
 type
@@ -44,6 +44,15 @@ type
 
   TFrmMain = class(TForm)
     ActAbout: TAction;
+    ActAssistant: TAction;
+    ActAssistantChange: TAction;
+    ActAssistantExplain: TAction;
+    ActAssistantFix: TAction;
+    MnuAssistant: TMenuItem;
+    MnuAssistantChange: TMenuItem;
+    MnuAssistantExplain: TMenuItem;
+    MnuAssistantFix: TMenuItem;
+    MnuAssistantShow: TMenuItem;
     ActCheck: TAction;
     ActBreakpointCondition: TAction;
     ActClearBreakpoints: TAction;
@@ -217,6 +226,10 @@ type
     procedure ActMatchBlockExecute(Sender: TObject);
     procedure ActSendToReplExecute(Sender: TObject);
     procedure ActOutlineExecute(Sender: TObject);
+    procedure ActAssistantExecute(Sender: TObject);
+    procedure ActAssistantChangeExecute(Sender: TObject);
+    procedure ActAssistantExplainExecute(Sender: TObject);
+    procedure ActAssistantFixExecute(Sender: TObject);
     procedure ActReplExecute(Sender: TObject);
     procedure BtnReplEndClick(Sender: TObject);
     procedure BtnReplSendClick(Sender: TObject);
@@ -479,6 +492,21 @@ type
       telling a lie that looks like an answer. }
     FWatchFrame: Integer;
 
+    { The assistant, at the right of the tabs. Built in code, for the reason of
+      FDebugTimer: nothing in it is a property that an .lfm could get wrong. }
+    FAssistant: TAssistantPanel;
+    FAssistantLine: TSplitter;
+    FEditMenu, FProblemMenu: TPopupMenu;
+
+    procedure BuildAssistant;
+    procedure ShowAssistant(AShow: Boolean);
+    { The tab that is shown is another one, or has another name. }
+    procedure TabShown;
+    function HostOfAssistant: String;
+    function SavedDoc(ADoc: TEditorDoc): Boolean;
+    procedure DropDoc(ADoc: TEditorDoc);
+    procedure ProblemMenuPopup(Sender: TObject);
+
     function ActiveDoc: TEditorDoc;
     function DocOfPage(APage: TTabSheet): TEditorDoc;
     procedure FocusEditor(ADoc: TEditorDoc);
@@ -606,6 +634,7 @@ type
       SynEdit takes, and the less of this unit sits between the two the fewer
       things the number could be about. }
     function ActiveEditor: TSynEdit;
+    property Assistant: TAssistantPanel read FAssistant;
   end;
 
 var
@@ -797,6 +826,7 @@ begin
   ResolveHost;
   RefreshRecentMenu;
   RefreshDebugActions;
+  BuildAssistant;
 
   { A file named on the command line opens; otherwise there is one empty tab, so
     the window is never a blank grey rectangle with no visible way in. }
@@ -813,6 +843,14 @@ var
   I: Integer;
 begin
   FreeAndNil(FWatches);
+  if (FSettings <> nil) and (FAssistant <> nil) then
+  begin
+    FSettings.AssistantShown := FAssistant.Visible;
+    FSettings.AssistantWidth := FAssistant.Width;
+  end;
+  { Before the documents: a conversation without a name points at one. It waits for its
+    thread, which has a connection to end and nothing else. }
+  FreeAndNil(FAssistant);
   if FSettings <> nil then
   begin
     FSettings.WindowMaximised := WindowState = wsMaximized;
@@ -879,6 +917,12 @@ begin
       CanClose := False;
       Exit;
     end;
+
+  if not FAssistant.MayCloseAll then
+  begin
+    CanClose := False;
+    Exit;
+  end;
 
   { ONE QUESTION FOR BOTH CHILDREN, asked before either is touched. The rule
     above is that nothing is ended until everything has agreed to end, and with
@@ -975,6 +1019,7 @@ begin
     without one it falls back to its built-in bookmark glyphs -- which are the
     numbered bookmarks 0..9, not anything this program means. }
   Result.Edit.BookMarkOptions.BookmarkImages := ImagesGutter;
+  Result.Edit.PopupMenu := FEditMenu;
   { One popup, every tab. }
   FCompletion.AddEditor(Result.Edit);
   { AND THE GUTTER FOLLOWS THE SET, WHATEVER MOVED IT. Subscribed rather than
@@ -996,7 +1041,7 @@ begin
     LoadFromFile above runs BEFORE Edit.OnChange is assigned, so opening a file
     fires no EditorChange either. Neither of those may be the thing correctness
     rests on. }
-  RebuildOutline;
+  TabShown;
 end;
 
 procedure TFrmMain.FocusEditor(ADoc: TEditorDoc);
@@ -1020,15 +1065,16 @@ begin
   if (AIndex < 0) or (AIndex >= FDocs.Count) then
     Exit;
   Doc := TEditorDoc(FDocs[AIndex]);
-  if not ConfirmSaved(Doc) then
+  if not ConfirmSaved(Doc) or not FAssistant.MayClose(Doc) then
     Exit;
+  FAssistant.DocClosed(Doc);
   FDocs.Delete(AIndex);
   Doc.Free;
   PagesEditors.Pages[AIndex].Free;
   if FDocs.Count = 0 then
     NewDoc('');
   RefreshStatus;
-  RebuildOutline;
+  TabShown;
 end;
 
 function TFrmMain.ConfirmSaved(ADoc: TEditorDoc): Boolean;
@@ -1079,7 +1125,7 @@ begin
       PagesEditors.ActivePageIndex := I;
       { The same reason as the one at the end of NewDoc, which this path never
         reaches: the tab changed programmatically. }
-      RebuildOutline;
+      TabShown;
       Exit;
     end;
   end;
@@ -1091,7 +1137,7 @@ begin
   Pristine := ActiveDoc;
   if not ((FDocs.Count = 1) and (Pristine <> nil) and Pristine.IsUntitled and
           (not Pristine.Modified) and (Pristine.Edit.Lines.Count <= 1) and
-          (Pristine.Edit.Lines.Text = '')) then
+          (Pristine.Edit.Lines.Text = '') and not FAssistant.Speaks(Pristine)) then
     Pristine := nil;
 
   try
@@ -1110,6 +1156,7 @@ begin
     Idx := FDocs.IndexOf(Pristine);
     if Idx >= 0 then
     begin
+      FAssistant.DocClosed(Pristine);
       FDocs.Delete(Idx);
       Pristine.Free;
       PagesEditors.Pages[Idx].Free;
@@ -1219,6 +1266,7 @@ begin
     still pointing at a path this document no longer has. The rows would then
     match no open document and every click would be a silent no-op. }
   RebuildOutline;
+  FAssistant.DocNamed(Doc);
 end;
 
 procedure TFrmMain.ActCloseTabExecute(Sender: TObject);
@@ -3193,6 +3241,139 @@ begin
   JumpToOutlineRow(ListOutline.ItemIndex, True);
 end;
 
+{ ---- the assistant ---- }
+
+procedure TFrmMain.BuildAssistant;
+var
+  W: TAiWindow;
+
+  procedure Add(AMenu: TPopupMenu; AAction: TAction);
+  var
+    Item: TMenuItem;
+  begin
+    Item := TMenuItem.Create(AMenu);
+    if AAction = nil then
+      Item.Caption := '-'
+    else
+      Item.Action := AAction;
+    AMenu.Items.Add(Item);
+  end;
+
+begin
+  W := Default(TAiWindow);
+  W.Settings := FSettings;
+  W.Highlighter := FHighlighter;
+  W.DocOf := @DocByPath;
+  W.OpenText := @OpenText;
+  W.OpenFile := @OpenPath;
+  W.SaveDoc := @SavedDoc;
+  W.CloseDoc := @DropDoc;
+  W.Host := @HostOfAssistant;
+  FAssistant := TAssistantPanel.Create(Self, W);
+  FAssistant.Visible := False;
+  FAssistant.Align := alRight;
+  FAssistant.Width := Max(260, Min(FSettings.AssistantWidth, ClientWidth div 2));
+  FAssistant.Parent := Self;
+  FAssistantLine := TSplitter.Create(Self);
+  FAssistantLine.Visible := False;
+  FAssistantLine.Align := alRight;
+  FAssistantLine.Parent := Self;
+
+  FEditMenu := TPopupMenu.Create(Self);
+  Add(FEditMenu, ActCut);
+  Add(FEditMenu, ActCopy);
+  Add(FEditMenu, ActPaste);
+  Add(FEditMenu, nil);
+  Add(FEditMenu, ActAssistantExplain);
+  Add(FEditMenu, ActAssistantChange);
+  FProblemMenu := TPopupMenu.Create(Self);
+  FProblemMenu.OnPopup := @ProblemMenuPopup;
+  Add(FProblemMenu, ActAssistantFix);
+  ListProblems.PopupMenu := FProblemMenu;
+  if FSettings.AssistantShown then
+    ShowAssistant(True);
+end;
+
+procedure TFrmMain.ShowAssistant(AShow: Boolean);
+begin
+  if FAssistant.Visible = AShow then
+    Exit;
+  FAssistant.Visible := AShow;
+  FAssistantLine.Visible := AShow;
+  { The line goes between the panel and the tabs, whatever order they were shown in. }
+  FAssistantLine.Left := FAssistant.Left - FAssistantLine.Width;
+  if AShow then
+    FAssistant.DocShown(ActiveDoc);
+end;
+
+procedure TFrmMain.TabShown;
+begin
+  RebuildOutline;
+  FAssistant.DocShown(ActiveDoc);
+end;
+
+function TFrmMain.HostOfAssistant: String;
+begin
+  Result := FHostPath;
+end;
+
+function TFrmMain.SavedDoc(ADoc: TEditorDoc): Boolean;
+begin
+  SaveDoc(ADoc);
+  Result := not ADoc.IsUntitled and not ADoc.Modified;
+end;
+
+procedure TFrmMain.DropDoc(ADoc: TEditorDoc);
+begin
+  ADoc.Modified := False;
+  CloseDocAt(FDocs.IndexOf(ADoc));
+end;
+
+procedure TFrmMain.ActAssistantExecute(Sender: TObject);
+begin
+  { From anywhere else the key goes to the box: only from there does it close. }
+  if FAssistant.Visible and FAssistant.InBox then
+  begin
+    ShowAssistant(False);
+    FocusEditor(ActiveDoc);
+    Exit;
+  end;
+  ShowAssistant(True);
+  FAssistant.Enter_;
+end;
+
+procedure TFrmMain.ActAssistantExplainExecute(Sender: TObject);
+begin
+  ShowAssistant(True);
+  FAssistant.ExplainSelection;
+end;
+
+procedure TFrmMain.ActAssistantChangeExecute(Sender: TObject);
+begin
+  ShowAssistant(True);
+  FAssistant.ChangeSelection;
+end;
+
+procedure TFrmMain.ProblemMenuPopup(Sender: TObject);
+var
+  I: Integer;
+begin
+  I := ListProblems.ItemAtPos(ListProblems.ScreenToClient(Mouse.CursorPos), True);
+  if I >= 0 then
+    ListProblems.ItemIndex := I;
+end;
+
+procedure TFrmMain.ActAssistantFixExecute(Sender: TObject);
+begin
+  if ListProblems.ItemIndex < 0 then
+    Exit;
+  { The problem is of the program that ran, and the tab may be another one now. }
+  if (FRunPath <> '') and FileExistsUTF8(FRunPath) then
+    OpenPath(FRunPath);
+  ShowAssistant(True);
+  FAssistant.Fix(ListProblems.Items[ListProblems.ItemIndex]);
+end;
+
 procedure TFrmMain.ActOutlineExecute(Sender: TObject);
 begin
   RebuildOutline;
@@ -4546,6 +4727,7 @@ begin
   FHighlighter.ApplyTheme(FSettings.DarkTheme);
   ApplyAllEditorSettings;
   ResolveHost;
+  FAssistant.SettingsChanged;
   RefreshStatus;
 end;
 
@@ -4733,6 +4915,8 @@ begin
   begin
     ASpecial := True;
     AMarkup.Background := TColor($C8C8FF);   { a pale red wash, BGR }
+    { Not said, it is the white of a selection, on a pale band (2026-12-30). }
+    AMarkup.Foreground := clNone;
     Exit;
   end;
 
@@ -4798,7 +4982,7 @@ begin
   RefreshStatus;
   { AT ONCE, not on the debounce: a list of another file's functions that can be
     clicked is a wrong jump waiting a quarter of a second to happen. }
-  RebuildOutline;
+  TabShown;
   { A hint belongs to a caret, and the caret just changed file. }
   HideSignatureHint;
 end;
@@ -4910,6 +5094,9 @@ begin
   ActReplace.Enabled := Doc <> nil;
   ActGotoLine.Enabled := Doc <> nil;
   ActGotoDefinition.Enabled := Doc <> nil;
+  ActAssistantExplain.Enabled := Doc <> nil;
+  ActAssistantChange.Enabled := Doc <> nil;
+  ActAssistantFix.Enabled := ListProblems.ItemIndex >= 0;
   { Enabled whether or not one is live: the action shows the pane as well as
     starting a session, and a menu item that greys out once you are using it is
     a menu item nobody finds again. }

@@ -1,0 +1,81 @@
+# The assistant
+
+`F2` opens it, at the right of the program. You say what the program should do, or what to
+change in it. An AI writes, the program is checked, the errors go back to the AI, and you
+get the differences. **Nothing changes in your files before you accept.**
+
+## What it needs
+
+- **A service and a key.** Anthropic, OpenRouter, DeepSeek, or **Ollama**, with a model in
+  your own computer and no key. The button with the name of the model opens the settings.
+  The use is charged by the service, on your key; the panel shows what the conversation
+  cost so far, when the service or its prices tell.
+- **A `phosphor`**, to check what was written. To also *run* it, the host has to know
+  `--no-network`. One that does not is used to check only, and the AI is told so.
+
+**The key** is kept in the keyring of the system: Windows Credential Manager, the Keychain
+of the Mac, or the Secret Service of a Linux desktop. It is never in a file. Where there is
+no keyring, it stays in the memory until the editor closes.
+
+## What leaves your computer
+
+To the service you chose, and to no other: your request, the program in the tab, the files
+it includes, what you attach, and what the program printed when it ran in the copy. The AI
+may ask for another file of the folder; you see its name, and it is read only if you allow
+it. Hidden files, keys and databases are not even asked for. With Ollama nothing leaves.
+
+## A request
+
+| | |
+| --- | --- |
+| Enter, Shift+Enter | sends; begins another line |
+| Attach... | a picture, a PDF or a text. A picture may also be pasted in the box |
+| Stop | stops at once. Send with the box empty goes on from there |
+| Explain These Lines | in the menu of the editor and in Assistant; changes nothing |
+| Change These Lines... | puts them in the box, and you say how |
+| Fix This Problem | in the menu of a row of Problems |
+
+Each program has its own conversation. It goes on while you look at another tab, and it is
+there when the program opens again. New begins another. A tab of a file that the program
+includes keeps the conversation of the program.
+
+You may type while the AI works. When you and it changed different parts of a file, both
+changes stay. When it was the same part, the row has **(!)** and accepting asks first.
+
+## Accept, discard, undo
+
+See... shows the lines that come (`+`) and go (`-`). Accept puts the change in the editor
+and saves the file; a new file is created and opened. `Ctrl+Z` takes it back like anything
+you typed, and breakpoints stay on their lines. **Undo** takes back the whole set that was
+last accepted, in every file of it, and keeps what you typed in other parts since then. A
+file that the AI created and you changed is not removed.
+
+## How the program runs
+
+In a copy, for ten seconds at most, inside two fences: the host's own (`--sandbox` and
+`--no-network`) and the system's. On Windows that is a process of low integrity in a job;
+on Linux, Landlock; on macOS, `sandbox-exec`. It sees none of your environment variables. A
+system that cannot do this does not run it. The settings can allow the network for one
+conversation. A program that opens a window is checked and not run.
+
+## Where things are
+
+Beside the preferences, in `assistant/`: one record for each program, with the texts of the
+conversation and without the key. New erases the one of that program. `assistant/copies`
+holds the copies, and is emptied at every start.
+
+## For who works on the editor
+
+| | |
+| --- | --- |
+| `src/ai/uaidraft.pas` | the texts, the permissions, the merge |
+| `src/ai/uairun.pas` | the copy and its fences: the third way to the host |
+| `src/ai/uaiassistant.pas` | the conversation and its seven tools, in a thread |
+| `src/ai/uaiclient.pas`, `uaiservices.pas`, `uaikeys.pas` | the connection, the services, the keyring |
+| `src/ai/uaiguide.pas` | what the AI is told of Phosphor. **Generated** by `tools/gen-guide.py` |
+| `src/ai/uaidiff.pas`, `uaiattach.pas`, `uaitalk.pas` | differences, attachments, the record |
+| `src/uaipanel.pas`, `uaitalkview.pas`, `uaiforms.pas` | what is on the screen |
+
+Everything in `src/ai` is without the LCL, and `phosphoridetest` checks it with a service
+that is not one. The panel is driven by `tools/lane/steps-assistant-linux.txt` against
+`tools/lane/fake-model.py`, which answers as Ollama would: no key, no cost, no network.

@@ -82,7 +82,7 @@ uses
   uphosphorclock,
   { The assistant, against a service that this program opens itself. }
   fpjson, uaiservices, uaikeys, uaiclient, uaidraft, uaiguide,
-  uailookup, uairun, uaiassistant, uaitalk, aiservice;
+  uailookup, uairun, uaiassistant, uaitalk, uaidiff, uaiattach, aiservice;
 
 { The scoreboard, shared with tests/phosphorcontract.lpr. It used to be written
   out here; two programs counting checks two ways is the defect this repository
@@ -4356,6 +4356,8 @@ begin
   TestAiGuide;
   TestAiAssistant;
   TestAiTalk;
+  TestAiDiff;
+  TestAiAttach;
 
   WriteLn;
   if Failures = 0 then

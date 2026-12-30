@@ -1,0 +1,54 @@
+# THE ASSISTANT, against fake-model.py. A request that writes two files, an error that it
+# corrects, accept, Undo, the differences, a question answered, Stop.
+#
+# The settings have to name the pretend model: see docs/assistant.md. What the panel paints
+# is not told to the accessibility bus, so what is asked here is of buttons, of the list
+# and of the file.
+raise
+wait 500
+key F2
+wait 900
+shot 01-panel
+type greet ana
+key Return
+wait 5000
+shot 02-finished
+text assistant.bas   +2 -1
+text lib/greet.bas   +3 -0
+press Accept All
+wait 1500
+shot 03-accepted
+disk include "lib/greet.bas"
+disk println greet$("Ana")
+press Undo
+wait 1500
+disk println "one"
+nodisk greet
+text assistant.bas   +2 -1
+shot 04-undone
+press See...
+wait 1200
+popshot 05-differences
+key Escape
+wait 700
+key F2
+wait 500
+type read my notes
+key Return
+wait 2500
+shot 06-question
+press Do Not Allow
+wait 1500
+shot 07-answered
+key F2
+wait 500
+type slow
+key Return
+wait 1500
+press Stop
+wait 1500
+shot 08-stopped
+text Send
+key Return
+wait 1500
+shot 09-went-on

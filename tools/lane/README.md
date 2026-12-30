@@ -127,6 +127,7 @@ generic driver existed, with the steps baked into the PowerShell.
 | `steps-find.txt`, `steps-find-linux.txt` | find in files: the pane, a jump into a file that was not open, a walk of ~1000 files finished, a walk nobody would wait for stopped, and no rows from the binaries beside the sources |
 | `steps-stdin.txt`, `steps-stdin-linux.txt` + `stdin.bas` | the stdin row, and the hint that says what it is: the prompt arriving as an unterminated tail, the hint readable before anything is typed, the box clicked the way a person has to click it, and the child receiving `Andre` rather than the 45 characters of the hint. Written because the clause this proves had been GREEN since the morning -- see roadmap item 1 -- while the author of the editor was killing an INPUT program rather than answering it |
 | `steps-toolbar.txt` | nothing driven: the toolbar, to look at -- and the one case that is `unassertable` from end to end, because the LCL builds the bar as a single window with no children, so UIA reports a caption and stops. The icons are checked by `gen-icons.py --check` against `icons-preview.png` at both resolutions, and their widths by `--selftest` |
+| `steps-assistant-linux.txt` + `assistant.bas`, `fake-model.py` | the assistant against a service that is not one: two files written, an error corrected, accept, Undo, the differences, a file asked for and refused, Stop and going on. Before it: `fake-model.py` running, `$XDG_CONFIG_HOME/PhosphorIDE/phosphoride.ini` with `[assistant]` and `model={"service":"Ollama","id":"pretend:1b","name":"pretend:1b","sees":true}`, and the fixture COPIED to a folder of its own with a `notes.txt`, because the case writes there |
 | `lane-linux.sh` + `xdrive.lpr` + `shot.py` | the Linux half |
 | `lane-windows.ps1` | the Windows driver: takes a fixture and a step script, the same VERBS as the Linux one — but not the same key names, see below |
 | `lane-windows-*.ps1` + `win.ps1` + `gettext.ps1` | the earlier, single-purpose Windows drivers, with their steps baked into the PowerShell: they are the Windows half of the four cases that have no `-linux` twin |
@@ -254,7 +255,7 @@ one green. How that went is the part worth keeping:
   strings the program does not say. They were REMOVED, not weakened until they
   passed, and each leaves a `# WAS:` line saying what it meant to claim.
 - One case cannot be checked here at all. The signature hint is a `THintWindow`
-  (`src/umainform.pas:438`) and gail does not describe it: measured by typing
+  (`src/umainform.pas:451`) and gail does not describe it: measured by typing
   `s = mid$(` and dumping every showing control -- no tool tip, no label, nothing
   carrying `mid$`. It declares `unassertable` with that reason, which prints on
   every run, and the Windows twin checks the feature where WM_GETTEXT can reach it.

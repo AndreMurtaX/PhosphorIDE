@@ -18,7 +18,7 @@ uses
   {$ENDIF}
   Interfaces, Forms, Classes, SysUtils,
   SynEditHighlighterFoldBase, SynEdit, SynEditKeyCmds, LCLType, uphosphorfold,
-  umainform, uaboutform, upreferencesform,
+  umainform, ueditordoc, uaboutform, upreferencesform,
   uphosphorlang, uphosphormsg, uphosphorhost, uphosphorsettings,
   uphosphorrun, usynphosphor, udebugproto, udebugsession, uphosphorcomplete,
   uphosphoricons, uphosphorclock;
@@ -35,6 +35,58 @@ uses
 var
   ReportPath, RealFile: String;
   ExitStatus: Integer;
+
+{ DOES A TEXT THAT THE ASSISTANT WROTE ARRIVE WHOLE, and does one Ctrl+Z take it back?
+  Asked here because phosphoridetest cannot link SynEdit. '' is never the answer: it says
+  how many, or raises. }
+function ReplacedTexts: String;
+var
+  D: TEditorDoc;
+  Ed: TSynEdit;
+  From, Into, Was: String;
+  I, K: Integer;
+begin
+  RandSeed := 11;
+  for I := 1 to 400 do
+  begin
+    From := '';
+    Into := '';
+    for K := 1 to Random(8) do
+      From := From + StringOfChar(' ', Random(3)) + Chr(97 + Random(3)) + #10;
+    for K := 1 to Random(8) do
+      Into := Into + StringOfChar(' ', Random(3)) + Chr(97 + Random(3)) +
+        StringOfChar(' ', Random(2)) + #10;
+    D := TEditorDoc.Create(FrmMain);
+    try
+      D.Edit.Lines.Text := From;
+      D.Edit.ClearUndo;
+      Was := D.Edit.Lines.Text;
+      D.ReplaceText(Into);
+      if TrimRight(AdjustLineBreaks(D.Edit.Lines.Text, tlbsLF)) <> TrimRight(Into) then
+        raise Exception.CreateFmt('"%s" over "%s" became "%s"', [Into, From, D.Edit.Lines.Text]);
+      D.Edit.Undo;
+      if TrimRight(D.Edit.Lines.Text) <> TrimRight(Was) then
+        raise Exception.CreateFmt('"%s" over "%s": undone, it is "%s"', [Into, From, D.Edit.Lines.Text]);
+    finally
+      Ed := D.Edit;
+      D.Free;
+      Ed.Free;
+    end;
+  end;
+  D := TEditorDoc.Create(FrmMain);
+  try
+    D.Edit.Lines.Text := 'a'#10'b'#10'c'#10'd';
+    D.ToggleBreakpoint(3);
+    D.ReplaceText('a'#10'x'#10'y'#10'b'#10'c'#10'z'#10);
+    if not D.HasBreakpoint(5) or (D.BreakpointCount <> 1) then
+      raise Exception.Create('the breakpoint did not follow its line');
+  finally
+    Ed := D.Edit;
+    D.Free;
+    Ed.Free;
+  end;
+  Result := '400 replaced and undone, the breakpoint followed';
+end;
 
 { Construct every form once and report whether it worked.
 
@@ -170,6 +222,9 @@ begin
       Report.Add(Format('folding: highlighter folds=%s, gutter parts=%d',
         [BoolToStr(FrmMain.Highlighter is TSynCustomFoldHighlighter, True),
          FrmMain.GutterPartCount]));
+      Report.Add(Format('assistant: shortcut %d, %s',
+        [FrmMain.ActAssistant.ShortCut, FrmMain.Assistant.Report]));
+      Report.Add('text from the assistant: ' + ReplacedTexts);
 
       Application.CreateForm(TFrmAbout, FrmAbout);
       Report.Add(Format('about form: ok, %d components', [FrmAbout.ComponentCount]));

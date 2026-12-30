@@ -48,45 +48,45 @@ src/core/uphosphorrun.pas:687-696	fee4bd35e68c73cf	begin
 src/core/uphosphorrun.pas:754-758	4fe25746e739c3b3	{ ExitCode, not ExitStatus. On Unix ExitStatus is the RAW wait status, so a
 src/core/uphosphorrun.pas:776-776	f0382eb16a57082c	procedure TPhosphorRunner.SendInput(const ALine: String);
 src/core/uphosphorrun.pas:81-108	c4da38090a6b309c	protected
-src/core/uphosphorsettings.pas:308-308	88cdc9163b319b41	if CompareFilenames(FRecent[I], APath) = 0 then
+src/core/uphosphorsettings.pas:335-335	88cdc9163b319b41	if CompareFilenames(FRecent[I], APath) = 0 then
 src/core/usynphosphor.pas:26-33	8b8687d3ea23a45b	WHAT IT DELIBERATELY GETS WRONG. Phosphor's lexer has NO keyword table -- every
-src/phosphoride.lpr:40-41	4676b961ee761e29	A hand-written .lfm that names a component the .pas does not publish streams
 src/phosphoride.lpr:5-10	b8f150e9ccef2120	This program never links the Phosphor engine. It edits text and it spawns the
-src/phosphoride.lpr:668-668	b0d7362318c9e966	Application.Scaled := True;
-src/umainform.pas:1077-1077	e7feaeba2ef95681	if (not Doc.IsUntitled) and (CompareFilenames(Doc.FileName, Full) = 0) then
-src/umainform.pas:1084-1084	3cad279a8445c86c	end;
-src/umainform.pas:1122-1122	c467b620cd99dff4	RefreshStatus;
-src/umainform.pas:1178-1178	fbcf15b20e75777c	SaveDialog1.FileName := Doc.FileName
-src/umainform.pas:1274-1274	c86872dc97dd35aa	var
-src/umainform.pas:1356-1360	0434f65ab1b32416	Cond) then
-src/umainform.pas:1382-1382	4bc3eeedbfa28f8f	roadmap item 26's own sentence -- "says plainly when one cannot be evaluated
-src/umainform.pas:2018-2018	2f7102fa1ad453d9	procedure TFrmMain.ListProblemsDblClick(Sender: TObject);
-src/umainform.pas:2205-2205	e3549248ab9de9fd	Doc.ToggleBreakpoint(Doc.CaretLine);
-src/umainform.pas:2270-2273	e91c1a194f651526	if InLiteralOrComment(Line, Doc.Edit.LogicalCaretXY.X) then
-src/umainform.pas:2311-2335	c62150cf7754671e	procedure TFrmMain.CompletionAccepted(var AValue: String;
-src/umainform.pas:272-276	f5a0315f248cc1a4	procedure ActionList1Update(AAction: TBasicAction; var Handled: Boolean);
-src/umainform.pas:276-276	6671e28942d75669	procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
-src/umainform.pas:2769-2769	8ae527a7b67d5007	AddReplNote('> end of input');
-src/umainform.pas:2786-2792	85272bdd4ac23d53	{ THE ECHO, AND IT CLOSES THE PROMPT'S LINE. The prompt arrived without a
-src/umainform.pas:3018-3020	d1b093fad31639c8	AddReplNote('> the REPL was stopped')
-src/umainform.pas:3086-3086	b1e37daab5e485ff	Row := Format('%d: %s', [FOutline[I].Line, OutlineRowText(FOutline[I])]);
-src/umainform.pas:3089-3098	79cf1eb35e17d28e	it is being written, so it is a note and not a complaint. }
-src/umainform.pas:3240-3240	ecbbf700fea0e12f	StatusBar1.Panels[3].Text :=
-src/umainform.pas:3244-3244	ecbbf700fea0e12f	StatusBar1.Panels[3].Text :=
-src/umainform.pas:3495-3495	1591d7da5d68d7f2	procedure TFrmMain.ActDebugWhyExecute(Sender: TObject);
-src/umainform.pas:438-438	524379aa7ecdc4c6	FSigHint: THintWindow;
-src/umainform.pas:452-464	a2936ae7ccbb3a83	cadence, not a fact, and reading one as "a session is live" meant that
-src/umainform.pas:4593-4593	db3b17fc873c1059	procedure TFrmMain.RefreshSignatureHint;
-src/umainform.pas:4774-4774	be91e9295a09973c	line. Nothing is refused and the caret does not move -- the block opens, the
-src/umainform.pas:4777-4782	53251615674ed61c	Hidden := Doc.HiddenBreakpointCount(ALine);
-src/umainform.pas:4864-4864	f5ff5490b9c83e5e	StatusBar1.Panels[0].Text := Format('%d: %d', [Doc.CaretLine, Doc.CaretCol]);
-src/umainform.pas:4885-4888	36d9f9e543341d59	if FRunner.Running then
-src/umainform.pas:4886-4888	6d34575bcc090f71	StatusBar1.Panels[3].Text := FRunLabel + ' ...'
-src/umainform.pas:574-575	a00bc809040cdbe5	procedure GotoSource(const APath: String; ALine: Integer;
+src/phosphoride.lpr:723-723	b0d7362318c9e966	Application.Scaled := True;
+src/phosphoride.lpr:92-93	4676b961ee761e29	A hand-written .lfm that names a component the .pas does not publish streams
+src/umainform.pas:1123-1123	e7feaeba2ef95681	if (not Doc.IsUntitled) and (CompareFilenames(Doc.FileName, Full) = 0) then
+src/umainform.pas:1130-1130	3cad279a8445c86c	end;
+src/umainform.pas:1169-1169	c467b620cd99dff4	RefreshStatus;
+src/umainform.pas:1225-1225	fbcf15b20e75777c	SaveDialog1.FileName := Doc.FileName
+src/umainform.pas:1322-1322	c86872dc97dd35aa	var
+src/umainform.pas:1404-1408	0434f65ab1b32416	Cond) then
+src/umainform.pas:1430-1430	4bc3eeedbfa28f8f	roadmap item 26's own sentence -- "says plainly when one cannot be evaluated
+src/umainform.pas:2066-2066	2f7102fa1ad453d9	procedure TFrmMain.ListProblemsDblClick(Sender: TObject);
+src/umainform.pas:2253-2253	e3549248ab9de9fd	Doc.ToggleBreakpoint(Doc.CaretLine);
+src/umainform.pas:2318-2321	e91c1a194f651526	if InLiteralOrComment(Line, Doc.Edit.LogicalCaretXY.X) then
+src/umainform.pas:2359-2383	c62150cf7754671e	procedure TFrmMain.CompletionAccepted(var AValue: String;
+src/umainform.pas:2817-2817	8ae527a7b67d5007	AddReplNote('> end of input');
+src/umainform.pas:2834-2840	85272bdd4ac23d53	{ THE ECHO, AND IT CLOSES THE PROMPT'S LINE. The prompt arrived without a
+src/umainform.pas:285-289	f5a0315f248cc1a4	procedure ActionList1Update(AAction: TBasicAction; var Handled: Boolean);
+src/umainform.pas:289-289	6671e28942d75669	procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
+src/umainform.pas:3066-3068	d1b093fad31639c8	AddReplNote('> the REPL was stopped')
+src/umainform.pas:3134-3134	b1e37daab5e485ff	Row := Format('%d: %s', [FOutline[I].Line, OutlineRowText(FOutline[I])]);
+src/umainform.pas:3137-3146	79cf1eb35e17d28e	it is being written, so it is a note and not a complaint. }
+src/umainform.pas:3421-3421	ecbbf700fea0e12f	StatusBar1.Panels[3].Text :=
+src/umainform.pas:3425-3425	ecbbf700fea0e12f	StatusBar1.Panels[3].Text :=
+src/umainform.pas:3676-3676	1591d7da5d68d7f2	procedure TFrmMain.ActDebugWhyExecute(Sender: TObject);
+src/umainform.pas:451-451	524379aa7ecdc4c6	FSigHint: THintWindow;
+src/umainform.pas:465-477	a2936ae7ccbb3a83	cadence, not a fact, and reading one as "a session is live" meant that
+src/umainform.pas:4775-4775	db3b17fc873c1059	procedure TFrmMain.RefreshSignatureHint;
+src/umainform.pas:4958-4958	be91e9295a09973c	line. Nothing is refused and the caret does not move -- the block opens, the
+src/umainform.pas:4961-4966	53251615674ed61c	Hidden := Doc.HiddenBreakpointCount(ALine);
+src/umainform.pas:5048-5048	f5ff5490b9c83e5e	StatusBar1.Panels[0].Text := Format('%d: %d', [Doc.CaretLine, Doc.CaretCol]);
+src/umainform.pas:5069-5072	36d9f9e543341d59	if FRunner.Running then
+src/umainform.pas:5070-5072	6d34575bcc090f71	StatusBar1.Panels[3].Text := FRunLabel + ' ...'
 src/umainform.pas:6-10	6e5a2b104154c318	The one rule this unit exists to keep: NOTHING HERE WAITS. Every call into the
-src/umainform.pas:650-650	7effb3a1ae7eb275	DebugPollIntervalMs = 40;
-src/umainform.pas:679-735	14826a9d8e11015e	and point at slots that exist by the time anything paints.
-src/umainform.pas:730-730	1fba61ea27a1be58	FFind.OnDone := @FindDone;
+src/umainform.pas:602-603	a00bc809040cdbe5	procedure GotoSource(const APath: String; ALine: Integer;
+src/umainform.pas:679-679	7effb3a1ae7eb275	DebugPollIntervalMs = 40;
+src/umainform.pas:708-764	14826a9d8e11015e	and point at slots that exist by the time anything paints.
+src/umainform.pas:759-759	1fba61ea27a1be58	FFind.OnDone := @FindDone;
 tests/phosphoridetest.lpr:24-40	6c01f7b42ce07c2e	uses
 tests/phosphoridetest.lpr:26-38	2ce92a470bcdbfdb	{ LINKING THE LCL IS NOT WHAT CONNECTS TO A DISPLAY. `Interfaces` is: its
 tools/gen-keywords.py:139-139	e256ee8e7aff6957	continue

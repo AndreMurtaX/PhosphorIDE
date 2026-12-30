@@ -79,6 +79,14 @@ type
     WindowMaximised: Boolean;
     OutputPaneHeight: Integer;
 
+    { The assistant. Its keys are in the keyring of the system, and never here. }
+    AssistantShown: Boolean;
+    AssistantWidth: Integer;
+    { As uaiservices writes a model; '' for the first one. }
+    AssistantModel: String;
+    { How many times it may correct a program in one request. }
+    AssistantAttempts: Integer;
+
     constructor Create(const AFileName: String = '');
     destructor Destroy; override;
 
@@ -170,6 +178,11 @@ begin
   WindowMaximised := False;
   OutputPaneHeight := 180;
 
+  AssistantShown := False;
+  AssistantWidth := 400;
+  AssistantModel := '';
+  AssistantAttempts := 5;
+
   FRecent.Clear;
 end;
 
@@ -213,6 +226,15 @@ begin
       WindowHeight := Ini.ReadInteger('window', 'height', WindowHeight);
       WindowMaximised := Ini.ReadBool('window', 'maximised', WindowMaximised);
       OutputPaneHeight := Ini.ReadInteger('window', 'outputheight', OutputPaneHeight);
+
+      AssistantShown := Ini.ReadBool('assistant', 'shown', AssistantShown);
+      AssistantWidth := Ini.ReadInteger('assistant', 'width', AssistantWidth);
+      AssistantModel := Ini.ReadString('assistant', 'model', AssistantModel);
+      AssistantAttempts := Ini.ReadInteger('assistant', 'attempts', AssistantAttempts);
+      if AssistantAttempts < 1 then
+        AssistantAttempts := 1;
+      if AssistantAttempts > 20 then
+        AssistantAttempts := 20;
 
       FRecent.Clear;
       for I := 1 to MaxRecentFiles do
@@ -265,6 +287,11 @@ begin
       Ini.WriteInteger('window', 'height', WindowHeight);
       Ini.WriteBool('window', 'maximised', WindowMaximised);
       Ini.WriteInteger('window', 'outputheight', OutputPaneHeight);
+
+      Ini.WriteBool('assistant', 'shown', AssistantShown);
+      Ini.WriteInteger('assistant', 'width', AssistantWidth);
+      Ini.WriteString('assistant', 'model', AssistantModel);
+      Ini.WriteInteger('assistant', 'attempts', AssistantAttempts);
 
       Ini.EraseSection('recent');
       for I := 0 to FRecent.Count - 1 do
