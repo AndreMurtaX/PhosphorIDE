@@ -135,7 +135,8 @@ uses
     includes is a shape like any other. }
   UTF8Process, Process, ubreakpoints, udebugproto, udebugsession, uphosphorprogram,
   { What the assistant wrote runs confined, and that is a promise of the host too. }
-  uairun, uaiguide, utextfile;
+  uairun, uaiguide, fpjson, jsonparser, uaiservices, uaiclient, uaidraft,
+  uaiassistant, aiservice, utextfile;
 
 { The scoreboard, shared with tests/phosphoridetest.lpr. }
 {$I checks.inc}
@@ -1085,6 +1086,7 @@ begin
       TestIncludes;
       TestConfined;
       TestGuide;
+      TestAssistant;
     finally
       if (WorkDir <> '') and DirectoryExists(WorkDir) then
         DeleteDirectory(WorkDir, False);

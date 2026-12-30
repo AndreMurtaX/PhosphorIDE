@@ -575,3 +575,242 @@ begin
   end;
   CheckEq('every built-in has an answer, and none is too long', '', Bad);
 end;
+
+{ ----------------------------------------------------- the conversation - }
+
+const
+  TalkKey = TestKey;
+
+{$I aitalker.inc}
+
+{ Without a phosphor, for this program starts nothing: what is checked and corrected is in
+  phosphorcontract. }
+procedure TestAiAssistant;
+var
+  Home, S, Before: String;
+  Disk: TDisk;
+  Files: TAiSources;
+  T: TTalker;
+  O, Body: TJSONObject;
+  M: TJSONArray;
+  I: Integer;
+  Same: Boolean;
+  Began: QWord;
+  Model: TModelInfo;
+
+  function LastResult: TJSONObject;
+  var
+    C: TJSONArray;
+  begin
+    C := T.Sent(T.Service.Count - 1).Arrays['messages'];
+    C := C.Objects[C.Count - 1].Arrays['content'];
+    Result := C.Objects[C.Count - 1];
+  end;
+
+begin
+  Group('uaiassistant: what goes to the service');
+
+  Home := IncludeTrailingPathDelimiter(GetTempDir) + Format('phosphor-ai-talk-%d', [GetProcessID]) + PathDelim;
+  ForceDirectories(Home);
+  Disk := TDisk.Create;
+  T := nil;
+  try
+    WriteWholeFile(Home + 'main.bas', 'println 1'#10);
+    WriteWholeFile(Home + 'notes.txt', 'the notes');
+    WriteWholeFile(Home + 'other.txt', 'the others');
+    SetLength(Files, 1);
+    Files[0] := Source(Home + 'main.bas', 'println 1'#10);
+
+    T := TTalker.Create(TAiDraft.Create(@Disk.Text), Files, [Answer([Say('Hello.')])]);
+    CheckEq('a question is answered', 'words[Hello.] usage end:afDone', T.Ask('What does it do?'));
+    S := T.Service.Request(0);
+    Check('  the key is in its header', Pos(LowerCase('x-api-key: ') + TestKey, S) > 0);
+    Body := T.Sent(0);
+    Check('  and not in the body', Pos(TestKey, Body.AsJSON) = 0);
+    S := Body.Arrays['messages'].Objects[0].Arrays['content'].Objects[0].Strings['text'];
+    Check('  the program is named', Pos('main.bas (10 bytes, the program)', S) > 0);
+    Check('  and the request is there', Pos('What does it do?', S) > 0);
+    Check('  with what is known of Phosphor',
+      Pos('## Arrays', Body.Arrays['system'].Objects[0].Strings['text']) > 0);
+    CheckEq('  the effort is said', 'medium', Body.Objects['output_config'].Strings['effort']);
+    Check('  and no temperature', Body.Find('temperature') = nil);
+    CheckEqInt('  and seven tools', 7, Body.Arrays['tools'].Count);
+    Check('  whose letters come as they are written',
+      Body.Arrays['tools'].Objects[1].Get('eager_input_streaming', False));
+    Check('  what it cost is known', (T.Assistant.Cost > 0) and (T.Assistant.Usage.Output = 100));
+    Before := Body.Arrays['messages'].AsJSON;
+
+    CheckEq('again', 'words[Hello.] usage end:afDone', T.Ask('And now?'));
+    S := T.Sent(1).Arrays['messages'].AsJSON;
+    Check('the past of a conversation does not change',
+      Copy(S, 1, Length(Before) - 1) = Copy(Before, 1, Length(Before) - 1));
+    CheckEqInt('  it only grows', 3, T.Sent(1).Arrays['messages'].Count);
+
+    Group('uaiassistant: the tools');
+
+    T.Again([Answer([Say('I will.'), Use('a', 'read_file', '{"path":"main.bas"}'),
+      Use('b', 'edit_file', '{"path":"main.bas","old_text":"1","new_text":"2"}'),
+      Use('c', 'write_file', '{"path":"lib/new.bas"}'),
+      Use('d', 'look_up', '{"name":"left$"}'),
+      Use('e', 'check_program', '{}'),
+      Use('f', 'fly', '{}'),
+      Use('g', 'write_file', '{"path":"x.bas","text":"a')], 'tool_use'),
+      Answer([Say('Done.')])]);
+    S := T.Ask('Print 2');
+    Check('it says each step', (Pos('step[Reading main.bas] step[Changing main.bas]', S) > 0) and
+      (Pos('step[Looking up left$]', S) > 0));
+    Check('  and ends', Pos('words[Done.] usage step[No phosphor', S) > 0);
+    M := T.Sent(T.Service.Count - 1).Arrays['messages'];
+    M := M.Objects[M.Count - 1].Arrays['content'];
+    CheckEqInt('every call has its answer, in one message', 7, M.Count);
+    Same := True;
+    for I := 0 to 6 do
+      Same := Same and (M.Objects[I].Strings['tool_use_id'] = Chr(Ord('a') + I));
+    Check('  each to its own', Same);
+    CheckEq('  the text of a file', 'println 1'#10, M.Objects[0].Strings['content']);
+    Check('  one that was cut did not run', M.Objects[2].Get('is_error', False) and
+      (Pos('text is missing', M.Objects[2].Strings['content']) = 1));
+    Check('  what is known of a name', Pos('left$($n)', M.Objects[3].Strings['content']) > 0);
+    Check('  no phosphor: it says so', M.Objects[4].Get('is_error', False));
+    Check('  nor a tool that is not there', M.Objects[5].Get('is_error', False));
+    Check('  JSON that was cut is given back', Pos('{"INVALID_JSON":', M.Objects[6].Strings['content']) = 1);
+    CheckEqInt('the draft changed', 1, Length(T.Assistant.Draft.Changes));
+    CheckEq('  as it was told', 'println 2'#10, T.Assistant.Draft.Changes[0].New);
+
+    T.Again([Answer([Use('a', 'write_file', '{"path":"x.bas","text":"y = 1"}')], 'max_tokens'),
+      Answer([Say('Shorter.')])]);
+    T.Ask('More');
+    Check('an answer that was cut runs nothing', (Pos('was cut', LastResult.Strings['content']) > 0) and
+      (Length(T.Assistant.Draft.Changes) = 1));
+
+    Group('uaiassistant: the person is asked');
+
+    T.Yes := False;
+    T.Again([Answer([Use('a', 'read_file', '{"path":"notes.txt"}'),
+      Use('b', 'read_file', '{"path":"notes.txt"}')], 'tool_use'), Answer([Say('Pity.')])]);
+    S := T.Ask('Read my notes');
+    Check('for a file that is not of the program', Pos('ask[notes.txt]', S) > 0);
+    CheckEqInt('  once', Pos('ask[', S), Pos('ask[', S) + Pos('ask[', Copy(S, Pos('ask[', S) + 1, MaxInt)));
+    Check('no: the AI is told, and does not see it', LastResult.Get('is_error', False) and
+      (Pos('did not allow', LastResult.Strings['content']) > 0));
+    T.Yes := True;
+    T.Again([Answer([Use('a', 'read_file', '{"path":"notes.txt"}')], 'tool_use'), Answer([Say('Read.')])]);
+    T.Ask('Yes, do');
+    CheckEq('yes: it is read', 'the notes', LastResult.Strings['content']);
+    T.Again([Answer([Use('a', 'read_file', '{"path":"notes.txt"}')], 'tool_use'), Answer([Say('Read.')])]);
+    Check('  and not asked for again', Pos('ask[', T.Ask('Again')) = 0);
+    T.Yes := False;
+    T.StopAtAsk := True;
+    T.Again([Answer([Use('a', 'read_file', '{"path":"other.txt"}')], 'tool_use'), Answer([Say('Read.')])]);
+    S := T.Ask('Stop at the question');
+    Check('Stop works while it waits for an answer', Pos('end:afStopped', S) > 0);
+    T.StopAtAsk := False;
+
+    Group('uaiassistant: what may go wrong');
+
+    I := T.Messages;
+    T.Again([Answer([], 'refusal')]);
+    CheckEq('a refusal gives the request back', 'usage end:afFailed back', T.Ask('Something'));
+    CheckEqInt('  and it is not in the conversation', I, T.Messages);
+
+    T.Again([Reply(401, '{"error":{"type":"authentication_error","message":"no"}}')]);
+    S := T.Ask('Hello');
+    Check('a bad key is said, without the key', (Pos('end:afFailed(', S) > 0) and (Pos(TestKey, S) = 0));
+    T.Again([Answer([Say('Good.')])]);
+    CheckEq('  and it goes on from there', 'words[Good.] usage end:afDone', T.Ask(''));
+
+    T.Again([Answer([Say('Slow and long')], 'end_turn', 6000)]);
+    T.StopAfter := 300;
+    Began := GetTickCount64;
+    S := T.Ask('Wait');
+    Check('Stop ends a wait', (Pos('end:afStopped', S) > 0) and (GetTickCount64 - Began < 3000));
+    T.StopAfter := 0;
+    T.Again([Answer([Say('Here.')])]);
+    CheckEq('  and it goes on', 'words[Here.] usage end:afDone', T.Ask('Go on'));
+
+    T.Again([Answer([Use('a', 'look_up', '{"name":"dict"}')], 'tool_use')]);
+    S := T.Ask('For ever');
+    Check('it does not go on for ever', Pos('60 steps', S) > 0);
+
+    Group('uaiassistant: another day, another model');
+
+    O := T.Assistant.AsJson;
+    S := O.AsJSON;
+    Check('the key is not in the record', Pos(TestKey, S) = 0);
+    I := T.Messages;
+    T.Free;
+    T := TTalker.Create(TAiDraft.Create(@Disk.Text), Files, [Answer([Say('Hi again.')])]);
+    Check('a record that is not one is not taken',
+      not T.Assistant.FromJson(TJSONObject(T.Own(GetJSON('{"messages":[{"role":"user","content":["x"]}]}')))));
+    Check('a good one is', T.Assistant.FromJson(O));
+    O.Free;
+    CheckEqInt('  whole', I, T.Messages);
+    T.Ask('Where were we?');
+    S := T.Sent(0).Arrays['messages'].Objects[I].AsJSON;
+    Check('  the AI knows that the changes are gone', (Pos('opened again', S) > 0) and
+      (Pos('did not accept your changes in main.bas', S) > 0));
+
+    Model := Default(TModelInfo);
+    Model.Service := skDeepSeek;
+    Model.Id := 'other';
+    M := TJSONArray(T.Own(GetJSON('[{"role":"user","content":[{"type":"image"},{"type":"text","text":"x"}]},' +
+      '{"role":"assistant","content":[{"type":"thinking","thinking":"","signature":"s"},{"type":"text","text":"y"}]}]')));
+    Before := M.AsJSON;
+    Body := TJSONObject(T.Own(BodyFor(Model, M)));
+    CheckEq('another service: the conversation here is not touched', Before, M.AsJSON);
+    CheckEq('  a picture is words', 'text', Body.Arrays['messages'].Objects[0].Arrays['content'].Objects[0].Strings['type']);
+    Check('  a thought is there', Body.Arrays['messages'].Objects[1].Arrays['content'].Objects[0].Strings['thinking'] <> '');
+    Check('  and nothing that only Anthropic takes', (Body.Find('fallbacks') = nil) and
+      (Body.Find('output_config') = nil) and (Body.Arrays['tools'].Objects[0].Find('eager_input_streaming') = nil));
+    ForgetThoughts(M);
+    CheckEqInt('  what was thought is forgotten', 1, M.Objects[1].Arrays['content'].Count);
+  finally
+    T.Free;
+    Disk.Free;
+    DeleteDirectory(ExcludeTrailingPathDelimiter(Home), False);
+  end;
+end;
+
+procedure TestAiTalk;
+var
+  T, T2: TTalk;
+  Folder: String;
+  O, O2: TJSONObject;
+  I: Integer;
+begin
+  Group('uaitalk: what the person reads');
+
+  Folder := IncludeTrailingPathDelimiter(GetTempDir) + Format('phosphor-ai-record-%d', [GetProcessID]);
+  T := TTalk.Create;
+  T2 := TTalk.Create;
+  O := TJSONObject.Create;
+  try
+    T.Add(spPerson, 'Do it'#13#10'now', 'a.png');
+    T.Add(spEditor, 'Reading');
+    T.Change('Writing');
+    T.Add(spAssistant, 'Ol'#$C3#$A1);
+    CheckEq('as a text', AdjustLineBreaks('You:'#10'Do it'#10'now'#10'[a.png]'#10#10'Writing'#10#10'Assistant:'#10'Ol'#$C3#$A1), T.Plain);
+    O.Add('talk', T.AsJson);
+    Check('it is kept', KeepTalk(Folder, 'x' + PathDelim + 'a.bas', O));
+    Check('  and again over it', KeepTalk(Folder, 'x' + PathDelim + 'a.bas', O));
+    O2 := KeptTalk(Folder, 'x' + PathDelim + 'a.bas');
+    Check('  and read', O2 <> nil);
+    if O2 <> nil then
+      T2.FromJson(O2.Arrays['talk']);
+    CheckEq('  the same', T.Plain, T2.Plain);
+    O2.Free;
+    Check('another program has none', KeptTalk(Folder, 'x' + PathDelim + 'b.bas') = nil);
+    ForgetTalk(Folder, 'x' + PathDelim + 'a.bas');
+    Check('forgotten, there is none', KeptTalk(Folder, 'x' + PathDelim + 'a.bas') = nil);
+    T.Drop(1);
+    CheckEqInt('what comes back to the box is taken out', 1, T.Count);
+    for I := 1 to 30 do
+      T.Add(spEditor, StringOfChar('x', 10000));
+    Check('it does not grow for ever', T.Count <= 20);
+  finally
+    O.Free;
+    T.Free;
+    T2.Free;
+    DeleteDirectory(Folder, False);
+  end;
+end;

@@ -214,3 +214,122 @@ begin
       Text := Text + GuideLines[I] + #10;
   Check('and there were programs', N > 20);
 end;
+
+{ ------------------------------- the AI, with a real phosphor behind it - }
+
+const
+  TalkKey = 'sk-ant-of-the-tests';
+
+{$I aitalker.inc}
+
+type
+  TNoDisk = class
+    function Text(const APath: String; out AText: String): Boolean;
+  end;
+
+function TNoDisk.Text(const APath: String; out AText: String): Boolean;
+begin
+  AText := '';
+  Result := FileExists(APath);
+end;
+
+procedure TestAssistant;
+var
+  Files: TAiSources;
+  Disk: TNoDisk;
+  T: TTalker;
+  S: String;
+  L: TStringList;
+
+  function Write_(const AText: String): String;
+  begin
+    Result := Use('w', 'write_file', '{"path":"main.bas","text":"' + StringToJSONString(AText) + '"}');
+  end;
+
+  function Told: String;
+  var
+    M: TJSONArray;
+    D: TJSONData;
+  begin
+    M := T.Sent(T.Service.Count - 1).Arrays['messages'];
+    M := M.Objects[M.Count - 1].Arrays['content'];
+    D := M.Objects[M.Count - 1].Find('content');
+    if D = nil then
+      D := M.Objects[M.Count - 1].Find('text');
+    Result := D.AsString;
+  end;
+
+begin
+  Group('uaiassistant: writes, checks, corrects');
+  SetLength(Files, 1);
+  Files[0] := Default(TAiSource);
+  Files[0].Path := WorkDir + PathDelim + 'talk' + PathDelim + 'main.bas';
+  Files[0].Text := 'println 1'#10;
+  Disk := TNoDisk.Create;
+  T := TTalker.Create(TAiDraft.Create(@Disk.Text), Files,
+    [Answer([Write_('println nosuch(1'#10)], 'tool_use'), Answer([Use('c', 'check_program', '{}')], 'tool_use'),
+     Answer([Write_('println 2'#10)], 'tool_use'), Answer([Say('It prints 2.')])]);
+  try
+    T.With_.Host := Host;
+    T.With_.Copies := WorkDir + PathDelim + 'copies';
+    T.With_.Confines := Pos('--no-network', Go('(none)', ['--help']).StdOut) > 0;
+
+    S := T.Ask('Print 2');
+    Check('the error is seen, by both', (Pos(' bad ', S) > 0) and (Pos('main.bas:1:', T.Bad) > 0) and
+      (Pos('attempt 1 of 3', T.Bad) > 0));
+    Check('it corrects, and what it did not check is checked',
+      Pos('words[It prints 2.] usage step[Checking the program...] step[The program has no errors.] end:afDone', S) > 0);
+    CheckEqInt('  with no request more than those', 4, T.Service.Count);
+
+    T.Again([Answer([Write_('x = (')], 'tool_use'), Answer([Use('c', 'check_program', '{}')], 'tool_use')]);
+    S := T.Ask('Break it');
+    Check('after the attempts it ends, and says so', Pos('end:afErrors', S) > 0);
+    CheckEqInt('  after three', 4, T.Service.Count);
+
+    T.Again([Answer([Write_('x = (')], 'tool_use'), Answer([Say('Good.')]), Answer([Say('I cannot.')])]);
+    S := T.Ask('Say that it is good when it is not');
+    Check('the editor looks by itself, and tells the AI', (Pos('main.bas:1:', Told) > 0) and
+      (Pos('checked the program', Told) > 0));
+    Check('  which gives up, with errors', Pos('words[I cannot.] usage end:afErrors', S) > 0);
+
+    T.Again([Answer([Write_('println "a": f@ = form@("x")')], 'tool_use'),
+      Answer([Use('r', 'run_program', '{}')], 'tool_use'), Answer([Say('Run it.')])]);
+    T.Ask('A window');
+    S := T.Sent(2).Arrays['messages'].AsJSON;
+    Check('a program with a window is not run', Pos('calls form@, which opens a window', S) > 0);
+
+    T.Again([Answer([Write_('include "../secret.txt"')], 'tool_use'),
+      Answer([Use('c', 'check_program', '{}')], 'tool_use'), Answer([Say('No.')])]);
+    T.Ask('Look around');
+    Check('nor one that includes what is out of its folder', Pos('attempt', T.Bad) > 0);
+
+    if T.With_.Confines then
+    begin
+      T.Again([Answer([Write_('input a$'#10'println "hello "; a$')], 'tool_use'),
+        Answer([Use('r', 'run_program', '{"input":"Ana"}')], 'tool_use'), Answer([Say('Ready.')])]);
+      S := T.Ask('Greet');
+      Check('it runs, with what is typed', Pos('hello Ana', Told) > 0);
+      Check('  and what was run is not checked again', Pos('words[Ready.] usage end:afDone', S) > 0);
+
+      T.With_.Seconds := 2;
+      T.Again([Answer([Write_('while 1 = 1'#10'end while')], 'tool_use'),
+        Answer([Use('r', 'run_program', '{}')], 'tool_use'), Answer([Say('Sorry.')])]);
+      T.Ask('For ever');
+      Check('without an end, it says so', Pos('stopped after 2 seconds', Told) > 0);
+    end
+    else
+    begin
+      T.Again([Answer([Use('r', 'run_program', '{}')], 'tool_use'), Answer([Say('No.')])]);
+      T.Ask('Run');
+      Check('an older phosphor only checks', Pos('older', Told) > 0);
+    end;
+
+    L := FindAllDirectories(T.With_.Copies, False);
+    CheckEqInt('no copy is left', 0, L.Count);
+    L.Free;
+    Check('and the program of the person was never written', not FileExists(Files[0].Path));
+  finally
+    T.Free;
+    Disk.Free;
+  end;
+end;
