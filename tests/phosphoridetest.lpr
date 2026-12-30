@@ -81,7 +81,7 @@ uses
     run backwards. Roadmap item 19 is what found that out. }
   uphosphorclock,
   { The assistant, against a service that this program opens itself. }
-  fpjson, uaiservices, uaikeys, uaiclient, aiservice;
+  fpjson, uaiservices, uaikeys, uaiclient, uaidraft, aiservice;
 
 { The scoreboard, shared with tests/phosphorcontract.lpr. It used to be written
   out here; two programs counting checks two ways is the defect this repository
@@ -4349,6 +4349,9 @@ begin
   TestSession;
   TestAiServices;
   TestAiClient;
+  TestAiNames;
+  TestAiMergeAll;
+  TestAiDraft;
 
   WriteLn;
   if Failures = 0 then

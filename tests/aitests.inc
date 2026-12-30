@@ -225,3 +225,283 @@ begin
     Body.Free;
   end;
 end;
+
+{ ---- the draft ---- }
+
+type
+  { What the window answers: the text of a tab, or of the disk. }
+  TDisk = class
+    function Text(const APath: String; out AText: String): Boolean;
+  end;
+
+function TDisk.Text(const APath: String; out AText: String): Boolean;
+begin
+  AText := '';
+  Result := FileExists(APath);
+  if Result then
+    AText := ReadWholeFile(APath);
+end;
+
+function Source(const APath, AText: String; AUnread: Boolean = False): TAiSource;
+begin
+  Result.Path := APath;
+  Result.Text := AText;
+  Result.Unread := AUnread;
+end;
+
+procedure TestAiNames;
+const
+  Allowed: array[0..4] of String = ('a.bas', 'lib/shapes.bas', 'data/people.csv',
+    'senha.bas', 'token.bas');
+  Refused: array[0..32] of String = ('', '..', '../a.bas', 'a/../../b.bas', './a.bas', '/etc/passwd', 'a//b.bas',
+    'C:/a.bas', 'C:a.bas', 'a\b.bas', 'a.bas:stream', 'secret.txt::$DATA', 'a.bas ', 'a.bas.',
+    'SECRET~1.TXT', 'nul', 'CON.bas', '.env', 'x/.git/config', 'x.db', 'x.sqlite-wal', 'x.db-journal',
+    'id_rsa', 'id_ed25519.pub', 'a.pem', 'A.PEM', 'my.key.bak', 'passwords.txt',
+    'senhas.csv', 'api_key.txt', 'client_secret.json', 'prod.env', 'a'#0'.bas');
+var
+  S, M: String;
+begin
+  Group('uaidraft: the names that the assistant may have');
+
+  for S in Allowed do
+    CheckEq(S, '', PathDefect(S));
+  for S in Refused do
+    Check('refused: ' + StringReplace(S, #0, '<0>', []), PathDefect(S) <> '');
+
+  Group('uaidraft: two people in the same file');
+
+  Check('only one changed', MergeTexts('a'#10'b', 'a'#10'b', 'x'#10'b', M) and (M = 'x'#10'b'));
+  Check('mine first', MergeTexts('a'#10'b'#10'c', 'A'#10'b'#10'c', 'a'#10'b'#10'C'#10'd', M) and
+    (M = 'A'#10'b'#10'C'#10'd'));
+  Check('theirs first', MergeTexts('a'#10'b'#10'c', 'a'#10'b'#10'c'#10'd', '0'#10'a'#10'b'#10'c', M) and
+    (M = '0'#10'a'#10'b'#10'c'#10'd'));
+  Check('lines taken out', MergeTexts('a'#10'b'#10'c'#10'd'#10'e', 'b'#10'c'#10'd'#10'e', 'a'#10'b'#10'c'#10'd', M) and
+    (M = 'b'#10'c'#10'd'));
+  Check('the same line', not MergeTexts('a'#10'b'#10'c', 'a'#10'X'#10'c', 'a'#10'Y'#10'c', M));
+  Check('one beside the other', not MergeTexts('a'#10'b', 'A'#10'b', 'a'#10'B', M));
+  Check('both the same', MergeTexts('a', 'b', 'b', M) and (M = 'b'));
+  Check('two lines at the end', not MergeTexts('a', 'a'#10'x', 'a'#10'y', M));
+end;
+
+{ Every way to change a few lines, by both: what the merge gives has each change, or it
+  gives nothing. }
+procedure TestAiMergeAll;
+var
+  Base, Mine, Theirs, Both: String;
+  I, K: Integer;
+  Good: Boolean;
+
+  function Line(ANumber: Integer): String;
+  begin
+    Result := 'line ' + IntToStr(ANumber);
+  end;
+
+begin
+  Base := Line(0);
+  for I := 1 to 6 do
+    Base := Base + #10 + Line(I);
+  Good := True;
+  for I := 0 to 6 do
+    for K := 0 to 6 do
+    begin
+      Mine := StringReplace(Base, Line(I), 'mine', []);
+      Theirs := StringReplace(Base, Line(K), 'theirs', []);
+      if MergeTexts(Base, Mine, Theirs, Both) then
+        Good := Good and (Abs(I - K) > 1) and
+          (Both = StringReplace(Mine, Line(K), 'theirs', []))
+      else
+        Good := Good and (Abs(I - K) <= 1);
+    end;
+  Check('every pair of lines', Good);
+end;
+
+procedure TestAiDraft;
+var
+  D: TAiDraft;
+  Disk: TDisk;
+  Home, Mine, Lib, Copy_, S: String;
+  C: TAiChanges;
+
+  { 'ask <path>', the words of a refusal, or ''. }
+  function Try_(const AWhat, APath: String; const AText: String = ''): String;
+  begin
+    Result := '';
+    try
+      if AWhat = 'read' then
+        D.Read(APath)
+      else if AWhat = 'write' then
+        D.Write(APath, AText)
+      else if AWhat = 'remove' then
+        D.Remove(APath)
+      else
+        Result := D.IncludeDefect;
+    except
+      on E: EAiAsk do
+        Result := 'ask ' + E.Path;
+      on E: EAiDraft do
+        Result := E.Message;
+    end;
+  end;
+
+begin
+  Group('uaidraft: what the assistant sees and changes');
+
+  Home := GetTempDir(False) + 'phosphoridetest-ai-' + IntToStr(GetProcessID) + PathDelim;
+  Mine := Home + 'game' + PathDelim + 'main.bas';
+  Lib := Home + 'lib' + PathDelim + 'shapes.bas';
+  Copy_ := Home + 'copy' + PathDelim;
+  Disk := TDisk.Create;
+  D := TAiDraft.Create(@Disk.Text);
+  try
+    ForceDirectories(ExtractFilePath(Mine));
+    ForceDirectories(ExtractFilePath(Lib));
+    ForceDirectories(Copy_);
+    WriteWholeFile(Mine, 'include "../lib/shapes.bas"'#13#10'print 1'#13#10);
+    WriteWholeFile(Lib, 'x = 1'#10);
+    WriteWholeFile(Home + 'secret.txt', 'the secret');
+    WriteWholeFile(Home + 'data.csv', 'a,b'#10);
+    WriteWholeFile(Home + 'picture.png', 'P'#0'NG');
+    WriteWholeFile(Home + '.env', 'K=1');
+
+    D.Sync([Source(Mine, ReadWholeFile(Mine)), Source(Lib, ReadWholeFile(Lib))]);
+    CheckEq('the root holds all of it', Home, D.Root);
+    CheckEq('the program', 'game/main.bas', D.ProgramPath);
+    CheckEq('the list has only the program', 'game/main.bas (36 bytes, the program)'#10'lib/shapes.bas (6 bytes)'#10, D.Listing);
+    CheckEq('line endings are one', 'include "../lib/shapes.bas"'#10'print 1'#10, D.Read('game/main.bas'));
+    CheckEq('it may run', '', D.RunDefect);
+    CheckEq('its includes are right', '', D.IncludeDefect);
+
+    CheckEq('another file is a question', 'ask data.csv', Try_('read', 'data.csv'));
+    CheckEq('  to write too', 'ask data.csv', Try_('write', 'data.csv', 'x'));
+    Check('a hidden one is not even that', Pos('not available', Try_('read', '.env')) > 0);
+    Check('nor a secret', Pos('not available', Try_('read', 'secret.txt')) > 0);
+    Check('nor what is out', Pos('cannot leave', Try_('read', '../x.bas')) > 0);
+    Check('what is not there is not asked', Pos('does not exist', Try_('read', 'no.bas')) > 0);
+    Check('a folder is not a file', Pos('exist', Try_('write', 'lib', 'x')) + Pos('only text', Try_('write', 'lib', 'x')) > 0);
+    Check('a program is not written as a picture', Pos('only text', Try_('write', 'a.png', 'x')) > 0);
+    D.Permit('data.csv');
+    CheckEq('after a yes it is read', 'a,b'#10, D.Read('data.csv'));
+    D.Permit('picture.png');
+    Check('  or only copied', Pos('not a text', Try_('read', 'picture.png')) > 0);
+    D.Permit('.env');
+    D.Permit('../x');
+    Check('a yes does not open a hidden one', Pos('not available', Try_('read', '.env')) > 0);
+    CheckEqInt('nothing changed until now', 0, Length(D.Changes));
+
+    D.Replace('game/main.bas', 'print 1', 'print 2'#10'print 3');
+    CheckEq('an edit', 'include "../lib/shapes.bas"'#10'print 2'#10'print 3'#10, D.Read('game/main.bas'));
+    S := '';
+    try
+      D.Replace('game/main.bas', 'print', 'x');
+    except
+      on E: EAiDraft do
+        S := E.Message;
+    end;
+    Check('a text that is there twice is refused', Pos('more than one', S) > 0);
+
+    CheckEq('a new file', '', Try_('write', 'game/new.bas', 'y = 1'#13#10));
+    C := D.Changes;
+    CheckEqInt('two changes', 2, Length(C));
+    Check('  one of them created', not C[0].Created and C[1].Created and (C[1].New = 'y = 1'#10));
+    CheckEq('  with its path', Home + 'game' + PathDelim + 'new.bas', C[1].FullPath);
+    Check('the person has nothing yet', not FileExists(C[1].FullPath));
+    Check('a file of the person is not deleted', Pos('only the person', Try_('remove', 'game/main.bas')) > 0);
+
+    D.Write('game/new.bas', 'include "../secret.txt"'#10);
+    D.Replace('game/main.bas', 'print 2', 'include "new.bas"');
+    Check('an include does not open a secret', Pos('not available', Try_('include', '')) > 0);
+    D.Write('game/new.bas', 'include "../../../x.bas"'#10);
+    Check('nor leaves the folder', Pos('not in the folder', Try_('include', '')) > 0);
+    D.Write('game/new.bas', 'include "../picture2.png"'#10);
+    Check('nor one that is not there', Pos('game/new.bas:1: include', Try_('include', '')) = 1);
+    WriteWholeFile(Home + 'other.bas', 'z = 1');
+    D.Write('game/new.bas', 'include "../other.bas"'#10);
+    CheckEq('one of the person is a question', 'ask other.bas', Try_('include', ''));
+    D.Permit('other.bas');
+    CheckEq('  that ends with a yes', '', Try_('include', ''));
+
+    D.Replace('game/main.bas', 'include "../lib/shapes.bas"', 'include "' +
+      StringReplace(Lib, '\', '/', [rfReplaceAll]) + '"');
+    D.Materialize(Copy_);
+    CheckEq('the copy has the shape of the folders and the endings of each file',
+      'include "' + StringReplace(Copy_, '\', '/', [rfReplaceAll]) + 'lib/shapes.bas"'#13#10'include "new.bas"'#13#10'print 3'#13#10,
+      ReadWholeFile(Copy_ + 'game' + PathDelim + 'main.bas'));
+    CheckEq('  and the file that was allowed', 'P'#0'NG', ReadWholeFile(Copy_ + 'picture.png'));
+    Check('  and not the secret', not FileExists(Copy_ + 'secret.txt') and not FileExists(Copy_ + '.env'));
+
+    D.Accepted('game/new.bas');
+    CheckEqInt('accepted, it is not a change', 1, Length(D.Changes));
+    D.Undone('game/new.bas', '', True);
+    CheckEqInt('undone, it is one again', 2, Length(D.Changes));
+    D.Remove('game/new.bas');
+    D.Discard('game/main.bas');
+    CheckEqInt('discarded, there is none', 0, Length(D.Changes));
+
+    Group('uaidraft: the person types while the assistant works');
+
+    D.Sync([Source(Mine, 'a'#10'b'#10'c'#10'd'#10), Source(Lib, 'x = 1'#10)]);
+    D.Replace('game/main.bas', 'a'#10, 'A'#10);
+    S := D.Sync([Source(Mine, 'a'#10'b'#10'c'#10'D'#10), Source(Lib, 'x = 1'#10)]);
+    CheckEq('another part: both stay', 'A'#10'b'#10'c'#10'D'#10, D.Read('game/main.bas'));
+    Check('  and it is said', Pos('both changes', S) > 0);
+    C := D.Changes;
+    Check('  without a warning', (Length(C) = 1) and not C[0].Moved and (C[0].Old = 'a'#10'b'#10'c'#10'D'#10));
+    S := D.Sync([Source(Mine, 'zz'#10'b'#10'c'#10'D'#10), Source(Lib, 'x = 1'#10)]);
+    C := D.Changes;
+    Check('the same part: it is said', Pos('same part', S) > 0);
+    Check('  the change warns', (Length(C) = 1) and C[0].Moved);
+    CheckEq('  and shows what the person has now', 'zz'#10'b'#10'c'#10'D'#10, C[0].Old);
+    CheckEq('once', '', D.Sync([Source(Mine, 'zz'#10'b'#10'c'#10'D'#10), Source(Lib, 'x = 1'#10)]));
+    Check('  and the warning stays', D.Changes[0].Moved);
+    D.Discard('game/main.bas');
+
+    Group('uaidraft: programs that are only checked');
+
+    S := D.Sync([Source(Mine, 'x'), Source(Lib, '', True)]);
+    Check('what was not read is not available', Pos('not available', Try_('read', 'lib/shapes.bas')) > 0);
+    Check('  and the program does not run', D.RunDefect <> '');
+    D.Free;
+    D := TAiDraft.Create(@Disk.Text);
+    S := GetUserDir + 'phosphoride-no-such.bas';
+    D.Sync([Source(S, 'x')]);
+    Check('nor one in the home of the person', D.RunDefect <> '');
+    {$IFDEF WINDOWS}
+    D.Sync([Source('C:\p\a.bas', 'include "D:/lib/b.bas"'), Source('D:\lib\b.bas', 'q = 1')]);
+    CheckEq('two drives: the folder of the program', 'C:\p\', D.Root);
+    CheckEq('  the other is read', 'q = 1', D.Read('D:/lib/b.bas'));
+    Check('  and not changed', Pos('cannot be changed', Try_('write', 'D:/lib/b.bas', 'x')) > 0);
+    Check('  and the program does not run', D.RunDefect <> '');
+    CheckEq('  though its includes are right', '', D.IncludeDefect);
+    {$ENDIF}
+
+    Group('uaidraft: a program with no name');
+
+    D.Free;
+    D := TAiDraft.Create(@Disk.Text);
+    D.Sync([Source('', '')]);
+    CheckEq('it has one here', 'program.bas', D.ProgramPath);
+    D.Write('program.bas', 'include "lib/a.bas"'#10);
+    D.Write('lib/a.bas', 'x = 1'#10);
+    CheckEq('it includes what the assistant makes', '', D.IncludeDefect);
+    CheckEq('  and may run', '', D.RunDefect);
+    D.Write('program.bas', 'include "' + StringReplace(Home, '\', '/', [rfReplaceAll]) + 'secret.txt"'#10);
+    Check('  and opens nothing of the person', D.IncludeDefect <> '');
+    Check('a change has no path yet', D.Changes[0].FullPath = '');
+    D.Named(Home + 'new' + PathDelim + 'first.bas');
+    CheckEq('saved, it has', Home + 'new' + PathDelim + 'first.bas', D.Changes[0].FullPath);
+    CheckEq('  and so do the others', Home + 'new' + PathDelim + 'lib' + PathDelim + 'a.bas', D.Changes[1].FullPath);
+
+    Group('uaidraft: what opens a window');
+
+    D.Write('first.bas', 'print "form@(1)" '' form@(1)'#10'rem form@(1)'#10'image@ = 1'#10'print "a\"form@(1)"');
+    CheckEq('a text and a comment do not', '', D.Windowed);
+    D.Write('first.bas', 'g@ = GAME_OPEN@("x", 10, 10)');
+    CheckEq('a game does', 'game_open@', D.Windowed);
+    D.Write('first.bas', 'x = 1'#10'f@ = form@ ("x")');
+    CheckEq('a form does', 'form@', D.Windowed);
+  finally
+    D.Free;
+    Disk.Free;
+    DeleteDirectory(ExcludeTrailingPathDelimiter(Home), False);
+  end;
+end;
