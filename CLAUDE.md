@@ -54,8 +54,9 @@ Nothing is done on a claim. An increment is complete when all five hold:
    never seen Phosphor. Keep it that way.
 
    `bin/phosphorcontract` runs the **real `phosphor` binary** and asserts the
-   shapes this editor parses -- 244 checks on Windows and 245 on Linux on
-   2026-12-30 with a host that knows `--no-network`, 213 on Windows with one that does not.
+   shapes this editor parses -- 261 checks on Windows and 262 on Linux on
+   2026-12-30 with a host that knows `look`, 244 on Windows with one that knows only
+   `--no-network`.
    The one more on Linux is deliberate: whether an echoed path is case-folded is a
    question that only exists on a case-insensitive filesystem, so the same
    property is asserted through a refusal on the other one. Everything in the other program

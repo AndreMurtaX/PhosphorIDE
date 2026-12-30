@@ -17,6 +17,13 @@ unit uairun;
   IT ALWAYS ENDS: at a time, at an amount of output, or when Stop is called from another
   thread. What waits for input gets what was given and then the end of it.
 
+  A PROGRAM WITH A WINDOW IS LOOKED AT: `phosphor look` runs it unseen, does the steps and
+  saves pictures in the folder of the copy. The job may not make a desktop on Windows, so
+  the one where the window opens is made here, and it ends with the run. On Linux the
+  program has to be told of the display, which the fence of the system does not cover: X11
+  has none between its windows. What stands there is that Phosphor has no function that
+  reads the screen, the keyboard or the clipboard.
+
   THIS BLOCKS, and it is called from the thread of the assistant and never from the one of
   the window. That is the third way to the host, beside TPhosphorRunner and RunAndCapture:
   those two start the program of the person, or ask the host about itself, and none can
@@ -40,6 +47,7 @@ type
     Folder: String;            // of NewCopy
     ProgramPath: String;       // from CopyOf(Folder), with /
     CheckOnly: Boolean;
+    Steps: String;             // of `phosphor look`; '' for a plain run
     Input: String;
     Network: Boolean;
     Seconds: Integer;
@@ -68,6 +76,8 @@ type
 function NewCopy(const AWhere: String): String;
 function CopyOf(const AFolder: String): String;
 procedure RemoveCopy(const AFolder: String);
+{ The files of the pictures of the last look, in order. }
+function PicturesOf(const AFolder: String): TStringArray;
 { The ones of an editor that is not running anymore. }
 procedure CleanCopies(const AWhere: String);
 
@@ -81,6 +91,7 @@ const
   { What is told to the AI, and how much is taken before the program is stopped. }
   MostSaid = 12000;
   MostTaken = 1024 * 1024;
+  LookEnds = 5;
   MostMemory = 1536 * 1024 * 1024;
   { faSymLink, which the compiler warns of; on Windows it is any reparse point. }
   Link = $400;
@@ -182,9 +193,27 @@ begin
   Result := AFolder + 'app' + PathDelim;
 end;
 
+function LookOf(const AFolder: String): String;
+begin
+  Result := AFolder + 'temp' + PathDelim + 'look';
+end;
+
+function PicturesOf(const AFolder: String): TStringArray;
+var
+  Name: String;
+begin
+  Result := nil;
+  repeat
+    Name := LookOf(AFolder) + PathDelim + IntToStr(Length(Result) + 1) + '.png';
+    if not FileExists(Name) then
+      Break;
+    Insert(Name, Result, Length(Result));
+  until False;
+end;
+
 { ---- what the program sees around it ---- }
 
-procedure Surroundings(const ATemp: String; AList: TStrings);
+procedure Surroundings(const ATemp: String; ALook: Boolean; AList: TStrings);
 const
   Kept: array[0..{$IFDEF WINDOWS}9{$ELSE}4{$ENDIF}] of String =
     {$IFDEF WINDOWS}
@@ -215,6 +244,18 @@ begin
   end;
   for K in Folders do
     AList.Add(K + '=' + ATemp);
+  {$IFDEF LINUX}
+  if not ALook then
+    Exit;
+  AList.Add('DISPLAY=' + GetEnvironmentVariable('DISPLAY'));
+  { Where X11 looks for it when no variable says, and HOME is another one there. }
+  S := GetEnvironmentVariable('XAUTHORITY');
+  if S = '' then
+    S := GetEnvironmentVariable('HOME') + '/.Xauthority';
+  AList.Add('XAUTHORITY=' + S);
+  {$ELSE}
+  if ALook then ;
+  {$ENDIF}
 end;
 
 {$IFDEF WINDOWS}
@@ -239,6 +280,7 @@ const
   LowLevel = 'S-1-16-4096';
   { What is made inside is low too, so that the program writes in it. }
   LowFolder = 'S:(ML;OICI;NW;;;LW)';
+  LowDesktop = 'S:(ML;;NW;;;LW)';
   Integrity = 25;              // TokenIntegrityLevel
   UiLimits = 4;
   { The clipboard, the windows of others, the settings, the desktop, and to end the
@@ -261,6 +303,9 @@ function CreateJobObjectW(Security: Pointer; Name: PWideChar): THandle; stdcall;
 function SetInformationJobObject(Job: THandle; Which: Integer; Data: Pointer; Size: DWORD): BOOL; stdcall; external 'kernel32.dll';
 function AssignProcessToJobObject(Job, Process: THandle): BOOL; stdcall; external 'kernel32.dll';
 function TerminateJobObject(Job: THandle; Code: DWORD): BOOL; stdcall; external 'kernel32.dll';
+
+function CreateDesktopW(Name, Device: PWideChar; Mode: Pointer; Flags, Access: DWORD; Security: Pointer): THandle; stdcall; external 'user32.dll';
+function CloseDesktop(Desktop: THandle): BOOL; stdcall; external 'user32.dll';
 
 procedure Failed(const AWhat: String);
 begin
@@ -303,6 +348,43 @@ begin
   LocalFree(HLOCAL(A.lpSecurityDescriptor));
 end;
 
+{ Of this run alone, which the low process may use. The host takes the name for what it
+  is, and makes no other. }
+function NewDesktop(out AName: UnicodeString): THandle;
+var
+  A: TSecurityAttributes;
+begin
+  AName := UTF8Decode(Format('phosphor-look-%d-%d', [PtrUInt(GetProcessID), InterlockedIncrement(Copies)]));
+  A := Default(TSecurityAttributes);
+  A.nLength := SizeOf(A);
+  if not ConvertStringSecurityDescriptorToSecurityDescriptorW(LowDesktop, 1, A.lpSecurityDescriptor, nil) then
+    Failed('label');
+  Result := CreateDesktopW(PWideChar(AName), nil, nil, 0, GENERIC_ALL, @A);
+  LocalFree(HLOCAL(A.lpSecurityDescriptor));
+  if Result = 0 then
+    Failed('desktop');
+end;
+
+{ As CommandLineToArgvW reads it back. }
+function Quoted(const S: String): String;
+var
+  I, Slashes: Integer;
+begin
+  Result := '"';
+  Slashes := 0;
+  for I := 1 to Length(S) do
+  begin
+    if S[I] = '"' then
+      Result := Result + StringOfChar('\', Slashes + 1);
+    if S[I] = '\' then
+      Inc(Slashes)
+    else
+      Slashes := 0;
+    Result := Result + S[I];
+  end;
+  Result := Result + StringOfChar('\', Slashes) + '"';
+end;
+
 procedure TAiRunner.Stop;
 begin
   FLock.Enter;
@@ -318,7 +400,8 @@ end;
 function TAiRunner.RunIt(const AWhat: TRunRequest; const AArgs: array of String;
   out ACode: Integer; out ASaid: String): TRunEnd;
 var
-  Token, Job, Input, Theirs, Mine: THandle;
+  Token, Job, Input, Theirs, Mine, Desktop: THandle;
+  DesktopName: UnicodeString;
   A: TSecurityAttributes;
   Start: TStartupInfoW;
   Info: TProcessInformation;
@@ -339,6 +422,7 @@ begin
   Input := INVALID_HANDLE_VALUE;
   Theirs := 0;
   Mine := 0;
+  Desktop := 0;
   Job := CreateJobObjectW(nil, nil);
   try
     Limits := Default(TJobLimits);
@@ -365,14 +449,18 @@ begin
     Start.hStdInput := Input;
     Start.hStdOutput := Theirs;
     Start.hStdError := Theirs;
-    { No name here has a quote, or a \ before the last one. }
-    Line := UTF8Decode('"' + AWhat.Host + '"');
+    if AWhat.Steps <> '' then
+    begin
+      Desktop := NewDesktop(DesktopName);
+      Start.lpDesktop := PWideChar(DesktopName);
+    end;
+    Line := UTF8Decode(Quoted(AWhat.Host));
     for S in AArgs do
-      Line := Line + UTF8Decode(' "' + S + '"');
+      Line := Line + UTF8Decode(' ' + Quoted(S));
     UniqueString(Line);
     List := TStringList.Create;
     try
-      Surroundings(AWhat.Folder + 'temp', List);
+      Surroundings(AWhat.Folder + 'temp', AWhat.Steps <> '', List);
       List.Sort;
       Around := '';
       for S in List do
@@ -440,6 +528,8 @@ begin
       CloseHandle(Input);
     if Token <> 0 then
       CloseHandle(Token);
+    if Desktop <> 0 then
+      CloseDesktop(Desktop);
     if Job <> 0 then
       CloseHandle(Job);
   end;
@@ -608,7 +698,7 @@ begin
     for S in AArgs do
       P.Parameters.Add(S);
     P.CurrentDirectory := ExtractFilePath(CopyOf(AWhat.Folder) + AWhat.ProgramPath);
-    Surroundings(AWhat.Folder + 'temp', P.Environment);
+    Surroundings(AWhat.Folder + 'temp', AWhat.Steps <> '', P.Environment);
     P.Options := [poUsePipes, poPassInput, poStderrToOutPut];
     P.OnForkEvent := @Inside.Enter;
     P.Execute;
@@ -703,6 +793,15 @@ begin
   Name := CopyOf(AWhat.Folder) + SetDirSeparators(AWhat.ProgramPath);
   if AWhat.CheckOnly then
     Args := ['compile', '--check', Name, AWhat.Folder + 'temp' + PathDelim + 'out.pbc']
+  else if AWhat.Steps <> '' then
+  begin
+    { It ends itself some seconds before it is ended, and says at which step it was. }
+    Args := ['look', '--to', LookOf(AWhat.Folder), '--do', AWhat.Steps,
+      '--for', IntToStr(AWhat.Seconds - LookEnds), '--sandbox', AWhat.Folder + 'app'];
+    if not AWhat.Network then
+      Args := Concat(Args, ['--no-network']);
+    Args := Concat(Args, [Name]);
+  end
   else if AWhat.Network then
     Args := ['--sandbox', AWhat.Folder + 'app', Name]
   else

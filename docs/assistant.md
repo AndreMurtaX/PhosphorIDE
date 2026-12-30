@@ -11,7 +11,8 @@ get the differences. **Nothing changes in your files before you accept.**
   The use is charged by the service, on your key; the panel shows what the conversation
   cost so far, when the service or its prices tell.
 - **A `phosphor`**, to check what was written. To also *run* it, the host has to know
-  `--no-network`. One that does not is used to check only, and the AI is told so.
+  `--no-network`, and to see a program that opens a window, `phosphor look`. One that does
+  not is used for what it can, and the AI is told so.
 
 **The key** is kept in the keyring of the system: Windows Credential Manager, the Keychain
 of the Mac, or the Secret Service of a Linux desktop. It is never in a file. Where there is
@@ -20,7 +21,8 @@ no keyring, it stays in the memory until the editor closes.
 ## What leaves your computer
 
 To the service you chose, and to no other: your request, the program in the tab, the files
-it includes, what you attach, and what the program printed when it ran in the copy. The AI
+it includes, what you attach, what the program printed when it ran in the copy, and the
+pictures of its window. They are of that window alone, never of your screen. The AI
 may ask for another file of the folder; you see its name, and it is read only if you allow
 it. Hidden files, keys and databases are not even asked for. With Ollama nothing leaves: the
 models that Ollama runs in its own servers are not offered here.
@@ -63,7 +65,15 @@ In a copy, for ten seconds at most, inside two fences: the host's own (`--sandbo
 `--no-network`) and the system's. On Windows that is a process of low integrity in a job;
 on Linux, Landlock; on macOS, `sandbox-exec`. It sees none of your environment variables. A
 system that cannot do this does not run it. The settings can allow the network for one
-conversation. A program that opens a window is checked and not run.
+conversation.
+
+**A program that opens a window, or a game, runs where nobody sees it**, for thirty seconds at
+most. The AI presses keys, clicks and types, gets up to four pictures at a time, and corrects
+what it sees wrong. Nothing appears on your screen and nothing takes your keyboard. A model
+that takes no pictures gets only what was printed. Each picture is part of the conversation
+from then on, and is paid for as one. On Linux the program is told of your display, and the
+system does not separate one window of it from another; what keeps it apart is that Phosphor
+has no function that reads the screen or the clipboard.
 
 ## Where things are
 
@@ -77,7 +87,7 @@ holds the copies, and is emptied at every start.
 | --- | --- |
 | `src/ai/uaidraft.pas` | the texts, the permissions, the merge |
 | `src/ai/uairun.pas` | the copy and its fences: the third way to the host |
-| `src/ai/uaiassistant.pas` | the conversation and its seven tools, in a thread |
+| `src/ai/uaiassistant.pas` | the conversation and its eight tools, in a thread |
 | `src/ai/uaiclient.pas`, `uaiservices.pas`, `uaikeys.pas` | the connection, the services, the keyring |
 | `src/ai/uaiguide.pas` | what the AI is told of Phosphor. **Generated** by `tools/gen-guide.py` |
 | `src/ai/uaidiff.pas`, `uaiattach.pas`, `uaitalk.pas` | differences, attachments, the record |

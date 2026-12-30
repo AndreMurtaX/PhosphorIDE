@@ -698,7 +698,7 @@ begin
       Pos('## Arrays', Body.Arrays['system'].Objects[0].Strings['text']) > 0);
     CheckEq('  the effort is said', 'medium', Body.Objects['output_config'].Strings['effort']);
     Check('  and no temperature', Body.Find('temperature') = nil);
-    CheckEqInt('  and seven tools', 7, Body.Arrays['tools'].Count);
+    CheckEqInt('  and eight tools', 8, Body.Arrays['tools'].Count);
     Check('  whose letters come as they are written',
       Body.Arrays['tools'].Objects[1].Get('eager_input_streaming', False));
     Check('  what it cost is known', (T.Assistant.Cost > 0) and (T.Assistant.Usage.Output = 100));

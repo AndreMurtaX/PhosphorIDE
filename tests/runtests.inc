@@ -48,14 +48,14 @@ var
   Vars, Name, Real: String;
   I, N: Integer;
   Runner: TAiRunner;
-  Where, Said, Outside: String;
+  Where, Said, Outside, Seen: String;
   Code: Integer;
   T: QWord;
   Stopper: TRunStopper;
   L: TStringList;
 
   function Goes(const AText: String; const AInput: String = '';
-    ACheckOnly: Boolean = False): String;
+    ACheckOnly: Boolean = False; const ASteps: String = ''): String;
   var
     W: TRunRequest;
     F: String;
@@ -72,11 +72,22 @@ var
       W.CheckOnly := ACheckOnly;
       W.Input := AInput;
       W.Seconds := 5;
+      W.Steps := ASteps;
+      if ASteps <> '' then
+        W.Seconds := 15;
       WriteStr(Result, Runner.Run(W, Code, Said));
+      Seen := '';
+      for Name in PicturesOf(F) do
+        Seen := Seen + ExtractFileName(Name) + ' ' + AttachmentOf('p', ReadWholeFile(Name)).Media + ' ';
     finally
       RemoveCopy(F);
     end;
     Said := TrimRight(Said);
+  end;
+
+  function Looks: Boolean;
+  begin
+    Result := Pos('phosphor look ', Go('(none)', ['--help']).StdOut) > 0;
   end;
 
 begin
@@ -142,6 +153,40 @@ begin
     CheckEq('  and nothing starts after it', 'reStopped', Goes('println 1'));
     Runner.Ready;
     CheckEq('  until it may again', 'reDone', Goes('println 1'));
+
+    { A game draws without SDL's video, so it needs no display; without SDL there is none. }
+    if Looks and (Pos('SDL', Goes('g@ = game_open@("x", 9, 9)', '', False, 'wait 0.1') + Said) = 0) then
+    begin
+      Goes('g@ = game_open@("Square", 160, 120)'#10'while game_step?(g@)'#10'if key_down?("right") then'#10 +
+        'println "right"'#10'end if'#10'draw_fillrect@(g@, 0, 0, 160, 120, 255)'#10'end while', '', False,
+        'wait 0.2; key right 0.1; picture');
+      CheckEq('a game is looked at too', '1.png image/png ', Seen);
+      Check('  and has its keys', (Pos('right', Said) > 0) and (Code = 0));
+    end
+    else
+      WriteLn('  skipped: no SDL beside this host, or no look, so no game is seen');
+
+    if Looks {$IFDEF LINUX} and (GetEnvironmentVariable('DISPLAY') <> '') {$ENDIF} then
+    begin
+      CheckEq('a window is looked at, inside the fences', 'reDone',
+        Goes('f@ = form@("Hi", 300, 200)'#10'b@ = button@(f@)'#10'control_bounds@(b@, 10, 10, 100, 60)'#10 +
+          'button_onclick@(b@, "pressed")'#10'form_show@(f@)'#10'app_run()'#10'end'#10 +
+          'function pressed(sender@)'#10'println file_writealltext("' + StringReplace(Outside, '\', '/', [rfReplaceAll]) +
+          '", "x"), http_get$("http://127.0.0.1:9/"), http_error()'#10'end function',
+          '', False, 'wait 0.3; picture; click 60 57; wait 0.3; picture'));
+      CheckEq('  and pictured', '1.png image/png 2.png image/png ', Seen);
+      CheckEqInt('  it ends well', 0, Code);
+      Check('  the click arrived, and its handler had no network', Pos('7', Said) > 0);
+      CheckEq('  nor wrote outside', 'of the person', ReadWholeFile(Outside));
+      Goes('f@ = form@("Hi", 300, 200)'#10'e@ = edit@(f@)'#10'control_bounds@(e@, 0, 0, 200, 60)'#10'edit_onchange@(e@, "typed")'#10 +
+        'form_show@(f@)'#10'app_run()'#10'end'#10'function typed(sender@)'#10'println edit_text$(e@)'#10'end function',
+        '', False, 'wait 0.3; click 20 45; type say "hi" \');
+      Check('  a step may have quotes', Pos('say "hi" \', Said) > 0);
+      CheckEq('without a step that ends it, it is stopped', 'reDone', Goes('while 1 = 1'#10'end while', '', False, 'wait 1'));
+      Check('  by the host, which says so', (Code = 1) and (Pos('stopped after 10 s', Said) > 0));
+    end
+    else
+      WriteLn('  skipped: no display, or a host with no look, so no window is seen');
 
     Real := Host;
     Host := ParamStr(0);
@@ -240,6 +285,7 @@ var
   T: TTalker;
   S: String;
   L: TStringList;
+  M: TJSONArray;
 
   function Write_(const AText: String): String;
   begin
@@ -273,6 +319,7 @@ begin
     T.With_.Host := Host;
     T.With_.Copies := WorkDir + PathDelim + 'copies';
     T.With_.Confines := Pos('--no-network', Go('(none)', ['--help']).StdOut) > 0;
+    T.With_.Looks := Pos('phosphor look ', Go('(none)', ['--help']).StdOut) > 0;
 
     S := T.Ask('Print 2');
     Check('the error is seen, by both', (Pos(' bad ', S) > 0) and (Pos('main.bas:1:', T.Bad) > 0) and
@@ -296,7 +343,33 @@ begin
       Answer([Use('r', 'run_program', '{}')], 'tool_use'), Answer([Say('Run it.')])]);
     T.Ask('A window');
     S := T.Sent(2).Arrays['messages'].AsJSON;
-    Check('a program with a window is not run', Pos('calls form@, which opens a window', S) > 0);
+    Check('a program with a window is not run', Pos('which opens a window: use look_at_program', S) +
+      Pos('which cannot show you a program with a window', S) > 0);
+    if T.With_.Looks {$IFDEF LINUX} and (GetEnvironmentVariable('DISPLAY') <> '') {$ENDIF} then
+    begin
+      T.Again([Answer([Write_('f@ = form@("x", 200, 100)'#10'form_show@(f@)'#10'app_run()')], 'tool_use'),
+        Answer([Use('r', 'look_at_program', '{"steps":"wait 0.3; picture; picture"}')], 'tool_use'), Answer([Say('Seen.')])]);
+      S := T.Ask('Look');
+      Check('it is looked at', Pos('step[The program was looked at.] words[Seen.] usage end:afDone', S) > 0);
+      M := T.Sent(2).Arrays['messages'];
+      M := M.Objects[M.Count - 1].Arrays['content'];
+      CheckEqInt('  and the AI has the answer and then two pictures, each with its name', 5, M.Count);
+      CheckEq('  the answer first', 'tool_result', TextOf(M.Objects[0], 'type'));
+      Check('  with what was done', Pos('look: 2.png, \"x\"', M.Objects[0].AsJSON) > 0);
+      CheckEq('  the last a picture', 'image', TextOf(M.Objects[4], 'type'));
+
+      T.With_.Model.Sees := False;
+      T.Again([Answer([Use('r', 'look_at_program', '{}')], 'tool_use'), Answer([Say('Blind.')])]);
+      T.Ask('Look again');
+      Check('a model that takes no pictures has none', Pos('"image"', T.Sent(1).Arrays['messages'].AsJSON) = 0);
+      T.With_.Model.Sees := True;
+
+      T.Again([Answer([Write_('f@ = form@("x", 200, 100)'#10'b@ = button@(f@)'#10'control_bounds@(b@, 10, 10, 100, 60)'#10'button_onclick@(b@, "bad")'#10'form_show@(f@)'#10'app_run()'#10 +
+        'end'#10'function bad(sender@)'#10'x = 1 / 0'#10'end function')], 'tool_use'),
+        Answer([Use('r', 'look_at_program', '{"steps":"wait 0.3; click 60 57; picture"}')], 'tool_use'), Answer([Say('No.')])]);
+      T.Ask('A fault inside');
+      Check('a fault in a handler is an error, though the program goes on', Pos('division by zero', T.Bad) > 0);
+    end;
 
     T.Again([Answer([Write_('include "../secret.txt"')], 'tool_use'),
       Answer([Use('c', 'check_program', '{}')], 'tool_use'), Answer([Say('No.')])]);

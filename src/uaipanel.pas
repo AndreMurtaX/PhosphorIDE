@@ -65,7 +65,7 @@ type
     FActive: TEditorDoc;
     FModel: TModelInfo;
     FHostAsked: String;
-    FConfines, FBusy: Boolean;
+    FConfines, FLooks, FBusy: Boolean;
     FTimer: TTimer;
     FTitle, FCost, FQuestion, FWaiting, FWith: TLabel;
     FNew, FYes, FNo, FSee, FAccept, FDiscard, FAcceptAll, FDiscardAll, FUndo, FAttach,
@@ -916,6 +916,7 @@ begin
     FHostAsked := FWindow.Host();
     FConfines := (FHostAsked <> '') and RunAndCapture(FHostAsked, ['--help'], S) and
       (Pos('--no-network', S) > 0);
+    FLooks := FConfines and (Pos('phosphor look ', S) > 0);
   end;
   Result := FConfines;
 end;
@@ -972,6 +973,7 @@ begin
   W.Limit := FWindow.Settings.AssistantAttempts;
   W.Host := FWindow.Host();
   W.Confines := Confines;
+  W.Looks := FLooks;
   W.Network := ASession.Network;
   W.Copies := Records + 'copies';
   W.Seconds := RunSeconds;
