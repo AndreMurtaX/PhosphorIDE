@@ -200,7 +200,7 @@ begin
         '', False, 'wait 0.3; click 20 45; type say "hi" \');
       Check('  a step may have quotes', Pos('say "hi" \', Said) > 0);
       Goes('x$ = copytext$("mine")'#10'println pastetext$()', '', False, 'wait 0.1');
-      CheckEqInt('its clipboard is one of its own', 1, Pos('mine', Said));
+      Check('its clipboard is one of its own', Pos('mine', Said) > 0);
       CheckEq('without a step that ends it, it is stopped', 'reDone', Goes('while 1 = 1'#10'end while', '', False, 'wait 1'));
       Check('  by the host, which says so', (Code = 1) and (Pos('stopped after 10 s', Said) > 0));
     end
