@@ -6,17 +6,19 @@
 a single binary for Windows or Linux, no installer. **On Linux, `sudo apt install
 libgtk2.0-0` first**: this is a GTK 2 program and GTK 2 has not been in a default
 desktop install for years, so without it the binary does not load and nothing says
-why. You also need a `phosphor` binary: download
-[Phosphor 0.1.0](https://github.com/AndreMurtaX/Phosphor/releases/tag/v0.1.0) (one
-binary per OS, measured against this editor's contract test: 163 of 163 green) or
-build it from [the sibling repository](https://github.com/AndreMurtaX/Phosphor); the editor finds
+why. You also need a `phosphor` binary **newer than Phosphor 0.1.0**: a
+[later release](https://github.com/AndreMurtaX/Phosphor/releases), or one built from
+[the sibling repository](https://github.com/AndreMurtaX/Phosphor). With 0.1.0 the editor
+runs and debugs what 0.1.0 knows, but `sub`, `type` and `include` are errors there, and the
+assistant checks a program without running it. The editor finds
 one in Preferences, `$PHOSPHOR_HOST`, beside itself, `../Phosphor/bin/` or on `PATH`,
 and says which. Without one it still edits, highlights, folds, outlines, completes and
 searches -- it cannot run, compile or debug, and says so.
 
 An editor for [Phosphor BASIC](https://github.com/AndreMurtaX/Phosphor), written in
 Free Pascal against Lazarus/LCL and SynEdit. Desktop only -- Windows and Linux, the
-same source on both. MIT licensed.
+same source on both; on a Mac it is built from that source, and there is no download. MIT
+licensed.
 
 **The editor never links the Phosphor engine.** It edits text and it spawns the
 `phosphor` binary as a child process; every run, syntax check, compile and pack is

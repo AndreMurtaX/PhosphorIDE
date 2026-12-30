@@ -103,7 +103,7 @@ function HostOriginText(AOrigin: THostOrigin): String;
 implementation
 
 uses
-  Process, UTF8Process, FileUtil, LazFileUtils, DateUtils;
+  Process, UTF8Process, FileUtil, LazFileUtils, uphosphorclock;
 
 function RunAndCapture(const AExe: String; const AArgs: array of String;
   out AOutput: String; AMaxWaitMs: Integer): Boolean;
@@ -111,7 +111,7 @@ var
   P: TProcessUTF8;
   I, Avail, Got: Integer;
   Chunk: String;
-  Started: TDateTime;
+  Started: Int64;
 begin
   AOutput := '';
   Result := False;
@@ -133,7 +133,7 @@ begin
         Exit(False);
     end;
 
-    Started := Now;
+    Started := ClockTicks;
     { NumBytesAvailable rather than a blocking Read, because a blocking read on a
       child that never writes and never exits cannot be given up on. }
     while True do
@@ -143,7 +143,7 @@ begin
         that keeps producing output is never given up on, and `--version` against
         the wrong binary hangs the editor's startup for as long as that binary
         feels like talking. }
-      if MilliSecondsBetween(Now, Started) > AMaxWaitMs then
+      if ClockMs(Started, ClockTicks) > AMaxWaitMs then
       begin
         P.Terminate(1);
         Exit(False);

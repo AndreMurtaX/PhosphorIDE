@@ -2486,9 +2486,9 @@ machinery working, not scope escaping.
 measured and unclaimed, and they are written down rather than listed as items,
 because an item is something somebody has decided to do:
 
-- `uphosphorhost.RunAndCapture` measures its 5000 ms deadline with `Now`, which
-  this repository's own invariant forbids without an exception for deadlines. It
-  is a start-up path; `tests/uhostprobe.pas` uses the monotonic clock and says so.
+- ~~`uphosphorhost.RunAndCapture` measures its 5000 ms deadline with `Now`, which
+  this repository's own invariant forbids without an exception for deadlines.~~
+  **CLOSED 2026-12-30**: it takes the deadline from `uphosphorclock`.
 - ~~**A hot breakpoint loses between 1 and 13 stops in ten thousand.**~~ ~~Diagnosed
   2026-09-18, and it is the HOST's ... one branch, over there.~~ **CLOSED 2026-09-18,
   and the diagnosis quoted here was wrong about the side.** The mechanism was right:

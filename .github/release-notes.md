@@ -1,29 +1,25 @@
 A desktop editor for **Phosphor BASIC**: tabs, a purpose-built highlighter, folding,
 an outline, completion, signature help, find and replace across a tree, an integrated
-REPL, and a step debugger.
+REPL, a step debugger, and an assistant that writes programs with you.
 
-## What changed since 0.1.0
+**It needs a `phosphor` newer than 0.1.0.** See *Get it running*.
 
-Two latent defects in the debug transport, neither of them reachable in an ordinary
-session, both found while diagnosing something else and both fixed with their own
-red run:
+## What changed since 0.1.1
 
-- **A debug link that ended badly now says so.** Past a megabyte with no newline in
-  it the transport drops what it has and ends the session -- through the *same*
-  callback a program that finished perfectly well arrives at, so a session that lost
-  everything was reported as one that succeeded. It now counts what it discarded and
-  reports it.
-- **Draining the socket survives a frame handler that misbehaves.** A handler that
-  raised discarded every frame still in the buffer; one that re-entered the drain
-  delivered newer frames before older ones. Neither can happen today, because nothing
-  in the stop path shows a dialog or pumps messages -- this is for the first one that
-  does.
-
-The 0.1.0 binary is not wrong about anything a user could see; this release exists so
-the published build matches the source.
-
-Also: the `initialize` sample in `docs/debug-protocol.md` showed a `client` string the
-editor has never sent.
+- **The assistant (`F2`).** You say what the program should do, and an AI writes it: with
+  your own key of Anthropic, OpenAI, Google, OpenRouter or DeepSeek, or with a model of
+  Ollama in your computer. The program is checked and run in a confined copy, the errors
+  go back to the AI, and it sees the window of a program that opens one. **Nothing changes
+  in your files before you accept**, and one Undo takes the whole set back. The key is kept
+  in the keyring of the system, never in a file; the service charges its use to you.
+  `assistant.md`, in the archive, says what leaves your computer.
+- **The language of today.** `sub`, `type`, `for each`, `include`, blocks closed in two
+  words, default values, and headers of many lines: in colour, folding, outline,
+  completion, `F12`, errors and breakpoints. A program may be more than one file.
+- **Light and dark**, in every window: Tools > Theme, or as the system.
+- **An icon**, and a changed line that stops being yellow in the gutter once it is saved.
+- **The box around the end of a block** holds the whole of `END WHILE`, not only `END`.
+- **The signature hint** no longer erases the title of the window.
 
 ## Get it running
 
@@ -32,10 +28,14 @@ editor has never sent.
 2. **Get a `phosphor` binary.** This is an editor for an interpreter it does not
    contain, and that is deliberate: a BASIC program that loops forever or exhausts
    memory has to take *its own* process down and leave the editor holding your unsaved
-   work. Build one from [AndreMurtaX/Phosphor](https://github.com/AndreMurtaX/Phosphor).
-3. The editor looks for it in five places, in order: **Tools > Preferences**, then
+   work. Take a [release newer than 0.1.0](https://github.com/AndreMurtaX/Phosphor/releases),
+   or build it from [AndreMurtaX/Phosphor](https://github.com/AndreMurtaX/Phosphor).
+   With 0.1.0 the new parts of the language are errors, and the assistant checks a
+   program without running it.
+3. The editor looks for it in six places, in order: **Tools > Preferences**, then
    `$PHOSPHOR_HOST`, then beside `phosphoride` itself, then `../Phosphor/bin/`, then
-   your `PATH`. Preferences shows which one it found and where it came from.
+   your `PATH`, then the usual install directories. Preferences shows which one it found and
+   where it came from.
 
 **Without a host** the editor opens, edits, highlights, folds, outlines, completes and
 searches. It cannot run, check syntax, compile, pack or debug, and the menu items for
@@ -73,7 +73,7 @@ to land on the line; breakpoints that follow your edits, with conditions the hos
 evaluates; stepping over, into and out; panes for variables, the call stack and
 watches; and a REPL you can send the selection to.
 
-`docs/getting-started.md` travels in the archive and walks the first program and the
+`getting-started.md` travels in the archive and walks the first program and the
 first debug session.
 
 ## What this release is built from
@@ -81,20 +81,18 @@ first debug session.
 Every artifact here comes from a run that passed all five gates on both platforms:
 `lazbuild` at `-vewn` with **zero** errors, warnings and notes in the Release mode;
 the unit checks; the contract test **against a real `phosphor` binary** the run built
-itself; `--selftest` constructing every form under a timeout; both generated units
+itself; `--selftest` constructing every form under a timeout; the generated units
 current; and every `file:line` citation still pointing at what it claimed.
 
-The Release build is about 4.8 MB against the debug build's 37 MB, and it is the mode
+The Release build is about 6 MB against the debug build's 48 MB, and it is the mode
 `-O3` flow analysis actually looks at.
 
 ## Known, measured, and written down
 
-- **A hot breakpoint can lose a hit, in the `phosphor` host** -- an interrupt landing
-  on an armed line makes the engine report a pause instead of a breakpoint, and the
-  host resumes without re-checking. Diagnosed 2026-09-18; the fix is one branch in the
-  sibling repository. **This editor does not provoke it**: it drains its debug socket
-  every 40 ms, and at that rate a 10 000-iteration loop measures 10000/10000. A driver
-  answering as fast as it can loses 4 or 5. See `docs/phosphor-lost-stop.md`.
+- **There is no download for macOS.** The editor builds there from its source, on Apple
+  Silicon, and passes its checks; nobody has used it on the screen of a Mac yet.
+- **On Linux the assistant keeps a key only with libsecret and a keyring**, such as
+  gnome-keyring. Without them the key stays in memory until the editor closes.
 - **A breakpoint condition is recompiled on every hit**: 0,04 ms on a small program,
   2,3 ms on a 606-line one. The cache is proven and not built.
 - **`evaluate` refuses every function call you write**, because the engine's registry

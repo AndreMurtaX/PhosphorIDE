@@ -23,11 +23,9 @@ unit uhostprobe;
   THE DEADLINE IS MEASURED WITH uphosphorclock AND NOT WITH `Now`, which is the
   rule CLAUDE.md states without an exception for deadlines. `Now` follows the WALL
   clock, so an NTP step landing mid-wait either fires the deadline early or
-  suppresses it entirely, and neither failure leaves a trace. Worth knowing while
-  reading this: `uphosphorhost.RunAndCapture` still measures its own 5000 ms with
-  MilliSecondsBetween(Now, Started), so the invariant has one violation left in
-  the editor proper. It is recorded rather than fixed here because this file is a
-  test and that one is a start-up path.
+  suppresses it entirely, and neither failure leaves a trace.
+  `uphosphorhost.RunAndCapture` measured its own 5000 ms with `Now` until
+  2026-12-30, and takes it from the same clock since then.
 
   NOTHING HERE CONVERTS BYTES. Not SysToUTF8, not a codepage round trip. The
   streams come back exactly as the child wrote them, because a contract test that

@@ -115,6 +115,7 @@ jobs:
           Copy-Item LICENSE $stage
           Copy-Item README.md $stage
           Copy-Item docs\getting-started.md $stage
+          Copy-Item docs\assistant.md $stage
           Compress-Archive -Path "$stage\*" -DestinationPath "phosphoride-windows-x86_64.zip"
           Get-FileHash phosphoride-windows-x86_64.zip -Algorithm SHA256
 
@@ -126,7 +127,7 @@ jobs:
           mkdir -p "$stage"
           cp bin/phosphoride "$stage/"
           cp LICENSE README.md "$stage/"
-          cp docs/getting-started.md "$stage/"
+          cp docs/getting-started.md docs/assistant.md "$stage/"
           tar -czf phosphoride-linux-x86_64.tar.gz -C "$stage" .
           sha256sum phosphoride-linux-x86_64.tar.gz
 
