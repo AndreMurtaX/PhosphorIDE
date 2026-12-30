@@ -133,7 +133,9 @@ uses
   uphosphormsg, uphosphorhost, uhostprobe,
   { The session against the real host: what it answers about a file the program
     includes is a shape like any other. }
-  UTF8Process, Process, ubreakpoints, udebugproto, udebugsession, uphosphorprogram;
+  UTF8Process, Process, ubreakpoints, udebugproto, udebugsession, uphosphorprogram,
+  { What the assistant wrote runs confined, and that is a promise of the host too. }
+  uairun, utextfile;
 
 { The scoreboard, shared with tests/phosphoridetest.lpr. }
 {$I checks.inc}
@@ -889,6 +891,8 @@ begin
   end;
 end;
 
+{$I runtests.inc}
+
 procedure Announce;
 begin
   WriteLn;
@@ -1039,6 +1043,12 @@ begin
 end;
 
 begin
+  if ParamStr(1) = '--sandbox' then
+  begin
+    ProbeFence;
+    Exit;
+  end;
+
   MovedShapes := TStringList.Create;
   SoftMoves := TStringList.Create;
   try
@@ -1073,6 +1083,7 @@ begin
       TestPacked;
       TestSelfDescription;
       TestIncludes;
+      TestConfined;
     finally
       if (WorkDir <> '') and DirectoryExists(WorkDir) then
         DeleteDirectory(WorkDir, False);

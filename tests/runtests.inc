@@ -1,0 +1,177 @@
+{ -------------------------------------------- a program that the AI wrote - }
+
+type
+  TRunStopper = class(TThread)
+  public
+    Runner: TAiRunner;
+    procedure Execute; override;
+  end;
+
+procedure TRunStopper.Execute;
+begin
+  Sleep(500);
+  Runner.Stop;
+end;
+
+{ THE FENCE OF THE SYSTEM, ALONE. The host has one of its own, so a program of BASIC that
+  fails to write outside says nothing about this one. TestConfined runs this same program
+  in the place of the host, and here it tries what the host would refuse. }
+procedure ProbeFence;
+var
+  L: TStringList;
+
+  function Writes(const AName: String): String;
+  begin
+    try
+      WriteWholeFile(AName, 'x');
+      Result := 'yes';
+    except
+      Result := 'no';
+    end;
+  end;
+
+begin
+  L := TStringList.Create;
+  L.LoadFromFile(ParamStr(ParamCount));
+  WriteLn('outside ', Writes(L[0]), ', inside ', Writes('made.txt'));
+  L.Free;
+end;
+
+{ The confined run, against the real host. It is here and not in phosphoridetest because
+  it starts a program. }
+procedure TestConfined;
+const
+  LetThrough = ',SYSTEMROOT,SYSTEMDRIVE,WINDIR,COMSPEC,PATH,PATHEXT,OS,NUMBER_OF_PROCESSORS,' +
+    'PROCESSOR_ARCHITECTURE,TZ,LANG,TERM,LD_LIBRARY_PATH,TEMP,TMP,TMPDIR,USERPROFILE,' +
+    'APPDATA,LOCALAPPDATA,HOME,';
+var
+  Vars, Name, Real: String;
+  I, N: Integer;
+  Runner: TAiRunner;
+  Where, Said, Outside: String;
+  Code: Integer;
+  T: QWord;
+  Stopper: TRunStopper;
+  L: TStringList;
+
+  function Goes(const AText: String; const AInput: String = '';
+    ACheckOnly: Boolean = False): String;
+  var
+    W: TRunRequest;
+    F: String;
+  begin
+    F := NewCopy(Where);
+    try
+      ForceDirectories(CopyOf(F) + 'sub');
+      WriteWholeFile(CopyOf(F) + 'sub' + PathDelim + 'main.bas', AText);
+      WriteWholeFile(CopyOf(F) + 'data.txt', 'from the copy');
+      W := Default(TRunRequest);
+      W.Host := Host;
+      W.Folder := F;
+      W.ProgramPath := 'sub/main.bas';
+      W.CheckOnly := ACheckOnly;
+      W.Input := AInput;
+      W.Seconds := 5;
+      WriteStr(Result, Runner.Run(W, Code, Said));
+    finally
+      RemoveCopy(F);
+    end;
+    Said := TrimRight(Said);
+  end;
+
+begin
+  Group('uairun: a program that the AI wrote');
+  if Pos('--no-network', Go('(none)', ['--help']).StdOut) = 0 then
+  begin
+    WriteLn('  skipped: this host has no --no-network, so the assistant only checks');
+    Exit;
+  end;
+
+  Where := WorkDir + PathDelim + 'confined';
+  Outside := WorkDir + PathDelim + 'outside.txt';
+  WriteWholeFile(Outside, 'of the person');
+  Runner := TAiRunner.Create;
+  try
+    CheckEq('it runs', 'reDone', Goes('println "ol'#$C3#$A1'"'));
+    CheckEq('  and says', 'ol'#$C3#$A1, Said);
+    CheckEqInt('  and ends well', 0, Code);
+
+    Goes('x = 1'#10'println nosuch(1)');
+    CheckEqInt('an error has its code', 1, Code);
+    Check('  and its line, with no folder of ours', (Pos('main.bas:2:', Said) > 0) and
+      (Pos('copy-', Said) = 0));
+    CheckEq('checked, it does not run', 'reDone', Goes('println "no"', '', True));
+    Check('  so it says nothing', (Pos('no'#10, Said + #10) <> 1) and (Code = 0));
+    Goes('x = (', '', True);
+    Check('  and an error is one', (Code <> 0) and (Pos('main.bas:1:', Said) > 0));
+
+    Goes('println file_readalltext$("../data.txt")');
+    CheckEq('it reads what is in the copy', 'from the copy', Said);
+    Goes('println file_writealltext("../made.txt", "x")');
+    CheckEq('  and writes in it', '1', Said);
+
+    Goes('println file_readalltext$("' + StringReplace(Outside, '\', '/', [rfReplaceAll]) + '")');
+    Check('it does not read what is out', Pos('of the person', Said) = 0);
+    Goes('println file_writealltext("' + StringReplace(Outside, '\', '/', [rfReplaceAll]) + '", "x")');
+    Goes('println file_writealltext("../../../../outside.txt", "x")');
+    CheckEq('  nor writes there', 'of the person', ReadWholeFile(Outside));
+
+    Goes('println http_get$("http://127.0.0.1:9/")'#10'println http_error()');
+    Check('it has no network', Pos('7', Said) > 0);
+
+    Goes('input a$'#10'input b$'#10'println b$ + a$', 'one'#10'two'#10);
+    Check('it takes what is given', Pos('twoone', Said) > 0);
+    CheckEq('and ends when more is asked', 'reDone', Goes('input a$'#10'println "after"'));
+
+    T := GetTickCount64;
+    CheckEq('without an end, it is stopped', 'reTooLong', Goes('while 1 = 1'#10'end while'));
+    Check('  in time', GetTickCount64 - T < 9000);
+    T := GetTickCount64;
+    CheckEq('and when it says too much', 'reTooMuch', Goes('while 1 = 1'#10'println "again and again"'#10'end while'));
+    Check('  soon', GetTickCount64 - T < 5000);
+    Check('  and what it said is cut', (Length(Said) < 13000) and (Pos('(cut here)', Said) > 0));
+
+    Stopper := TRunStopper.Create(True);
+    Stopper.Runner := Runner;
+    T := GetTickCount64;
+    Stopper.Start;
+    CheckEq('Stop ends it', 'reStopped', Goes('while 1 = 1'#10'end while'));
+    Check('  at once', GetTickCount64 - T < 3000);
+    Stopper.WaitFor;
+    Stopper.Free;
+    CheckEq('  and nothing starts after it', 'reStopped', Goes('println 1'));
+    Runner.Ready;
+    CheckEq('  until it may again', 'reDone', Goes('println 1'));
+
+    Real := Host;
+    Host := ParamStr(0);
+    Goes(Outside);
+    Host := Real;
+    CheckEq('the system alone keeps it in', 'outside no, inside yes', Said);
+    CheckEq('  whatever it tried', 'of the person', ReadWholeFile(Outside));
+
+    { Every variable around this program, but the few that are let through. }
+    Vars := '';
+    N := 0;
+    for I := 1 to GetEnvironmentVariableCount do
+    begin
+      Name := Copy(GetEnvironmentString(I), 1, Pos('=', GetEnvironmentString(I)) - 1);
+      if (Name = '') or (Pos('"', Name) > 0) or (Pos('LC_', UpperCase(Name)) = 1) or
+        (Pos(',' + UpperCase(Name) + ',', LetThrough) > 0) then
+        Continue;
+      Vars := Vars + 'if environ$("' + StringReplace(Name, '\', '\\', [rfReplaceAll]) +
+        '") <> "" then'#10'println "' + StringReplace(Name, '\', '\\', [rfReplaceAll]) + '"'#10'end if'#10;
+      Inc(N);
+    end;
+    Goes(Vars + 'println "end"');
+    CheckEq(Format('none of the %d variables around the editor is seen', [N]), 'end', Said);
+    Goes('println len(environ$("PATH")) > 0');
+    Check('  though it can see one', (Said <> '0') and (Said <> '') and (Code = 0));
+
+    L := FindAllDirectories(Where, False);
+    CheckEqInt('no copy is left', 0, L.Count);
+    L.Free;
+  finally
+    Runner.Free;
+  end;
+end;
