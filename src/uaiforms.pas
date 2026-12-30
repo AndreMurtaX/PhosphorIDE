@@ -106,6 +106,7 @@ resourcestring
   SAskKey = 'The key of %s. It is made at %s.';
   SHasKey = 'There is a key of %s in the keyring of this computer. Write here only to change it.';
   SHasKept = 'There is a key of %s until this program closes. Write here only to change it.';
+  SFreeTier = 'Without billing, Google uses what you send to improve its products, and people may read it.';
   SNoKey = '%s runs in this computer and takes no key.';
   SAsking = 'Asking %s...';
   SPrices = '%d models. The prices are in US$ for a million tokens, in and out.';
@@ -396,7 +397,9 @@ begin
   else if Has then
     FKeySaid.Caption := Format(SHasKey, [SERVICES[Kind].Name])
   else
-    FKeySaid.Caption := Format(SAskKey, [SERVICES[Kind].Name, SERVICES[Kind].Billing]);
+    FKeySaid.Caption := Format(SAskKey, [SERVICES[Kind].Name, SiteOf(Kind)]);
+  if Kind = skGoogle then
+    FKeySaid.Caption := FKeySaid.Caption + ' ' + SFreeTier;
   FKey.Visible := SERVICES[Kind].KeyStart <> '';
   FForget.Visible := Has and FKey.Visible;
 end;
@@ -415,6 +418,7 @@ begin
     skAnthropic:
       for I := 0 to High(MODELS) do
         Insert(ClaudeModel(I), FAll, I);
+    skOpenAI, skGoogle: FAll := ListedModels(Kind);
     skDeepSeek: FAll := DeepSeekModels;
   else
     FLoader := TModelLoader.Create(Kind);
@@ -700,8 +704,14 @@ begin
     end;
 end;
 
+procedure WipeAll;
+var
+  K: TServiceKind;
+begin
+  for K in TServiceKind do
+    Wipe(Kept[K]);
+end;
+
 finalization
-  Wipe(Kept[skAnthropic]);
-  Wipe(Kept[skOpenRouter]);
-  Wipe(Kept[skDeepSeek]);
+  WipeAll;
 end.

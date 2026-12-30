@@ -2,8 +2,9 @@ unit uaiservices;
 
 { FROM THE ASSISTANT OF OCTAFLEX STUDIO, by the same author.
 
-  Who answers the assistant: Anthropic, OpenRouter, which gives the models of many companies with one key,
-  DeepSeek, or Ollama, with models in this computer. All take requests in the format of Anthropic. }
+  Who answers the assistant: Anthropic, OpenAI, Google, OpenRouter, which gives the models of many companies
+  with one key, DeepSeek, or Ollama, with models in this computer. OpenAI and Google take requests each in its
+  own format, which is of uaiprotocol; all the others in the format of Anthropic. }
 
 {$mode objfpc}{$H+}
 
@@ -13,7 +14,7 @@ uses
   SysUtils, fpjson;
 
 type
-  TServiceKind = (skAnthropic, skOpenRouter, skDeepSeek, skOllama);
+  TServiceKind = (skAnthropic, skOpenAI, skGoogle, skOpenRouter, skDeepSeek, skOllama);
 
   TService = record
     Name, Origin, Path: string;
@@ -34,6 +35,10 @@ type
 const
   SERVICES: array[TServiceKind] of TService = (
     (Name: 'Anthropic'; Origin: 'https://api.anthropic.com'; Path: '/v1/messages'; KeyStart: 'sk-ant-'; Billing: 'platform.claude.com, in Billing'),
+    (Name: 'OpenAI'; Origin: 'https://api.openai.com'; Path: '/v1/responses'; KeyStart: 'sk-'; Billing: 'platform.openai.com, in Billing'),
+    { The model goes in the address, in the place of the mark. }
+    (Name: 'Google'; Origin: 'https://generativelanguage.googleapis.com'; Path: '/v1beta/models/%s:streamGenerateContent?alt=sse';
+      KeyStart: 'AIza'; Billing: 'aistudio.google.com, in Billing'),
     (Name: 'OpenRouter'; Origin: 'https://openrouter.ai'; Path: '/api/v1/messages'; KeyStart: 'sk-or-'; Billing: 'openrouter.ai'),
     (Name: 'DeepSeek'; Origin: 'https://api.deepseek.com'; Path: '/anthropic/v1/messages'; KeyStart: 'sk-'; Billing: 'platform.deepseek.com, in Top up'),
     (Name: 'Ollama'; Origin: 'http://127.0.0.1:11434'; Path: '/v1/messages'; KeyStart: ''; Billing: ''));
@@ -42,6 +47,13 @@ const
 function OpenRouterModels(const Json: string): TModels;
 { The ones of DeepSeek itself. Its list needs a key and has no prices, so they are here. }
 function DeepSeekModels: TModels;
+{ The site of the service, where a key is made: Billing without the page. }
+function SiteOf(Kind: TServiceKind): string;
+{ The ones of OpenAI or of Google itself: their lists say neither the prices nor who calls tools. The first
+  is where the person begins. }
+function ListedModels(Kind: TServiceKind): TModels;
+{ US$ of one request to one of those. Fresh is what was not in the cache. -1: the price is not known. }
+function ListedCost(Kind: TServiceKind; const Id: string; Fresh, Cached, Written, Output: Int64): Double;
 { US$. Its service does not tell it. UTC: when it answered. -1: the price is not known. }
 function DeepSeekCost(const Id: string; Fresh, Cached, Output: Int64; const UTC: TDateTime): Double;
 { The names in the answer of /api/tags. }
@@ -64,6 +76,24 @@ const
   DEEPSEEK: array[0..1] of record Id, Name: string; Input, Output, Cached: Double; Sees: Boolean end = (
     (Id: 'deepseek-flash'; Name: 'DeepSeek Flash'; Input: 0.15; Output: 0.6; Cached: 0.003; Sees: True),
     (Id: 'deepseek-v4-pro'; Name: 'DeepSeek V4 Pro'; Input: 0.66; Output: 1.98; Cached: 0.022; Sees: False));
+  { Read in developers.openai.com/api/docs/pricing and aistudio.google.com/docs/pricing on 2026-12-30.
+    The ones of Google that begin the list have a free tier. Gemini 3.8 Flash has here its price of 2027,
+    two days early. From 2027-01-12 Google charges a quarter more for what goes into the cache of Gemini 4,
+    and does not say how much that was: what is shown is then a little less than the true cost. }
+  LISTED: array[0..9] of record Kind: TServiceKind; Id, Name: string; Input, Cached, Output: Double; Most: Integer end = (
+    (Kind: skOpenAI; Id: 'gpt-6.2-sol'; Name: 'GPT-6.2 Sol'; Input: 2; Cached: 0.1; Output: 10; Most: 128000),
+    (Kind: skOpenAI; Id: 'gpt-6.3-astra'; Name: 'GPT-6.3 Astra'; Input: 8; Cached: 0.4; Output: 40; Most: 128000),
+    (Kind: skOpenAI; Id: 'gpt-6.1-terra'; Name: 'GPT-6.1 Terra'; Input: 1; Cached: 0.05; Output: 5; Most: 128000),
+    (Kind: skOpenAI; Id: 'gpt-6-luna'; Name: 'GPT-6 Luna'; Input: 0.1; Cached: 0.01; Output: 0.5; Most: 128000),
+    (Kind: skGoogle; Id: 'gemini-4-hydrogen'; Name: 'Gemini 4 Hydrogen'; Input: 1.5; Cached: 0.075; Output: 7.5; Most: 64000),
+    (Kind: skGoogle; Id: 'gemini-helium'; Name: 'Gemini Helium'; Input: 1.5; Cached: 0.075; Output: 7.5; Most: 64000),
+    (Kind: skGoogle; Id: 'gemini-4-carbon'; Name: 'Gemini 4 Carbon'; Input: 4; Cached: 0.2; Output: 20; Most: 64000),
+    (Kind: skGoogle; Id: 'gemini-4-neon'; Name: 'Gemini 4 Neon'; Input: 3; Cached: 0.15; Output: 15; Most: 64000),
+    (Kind: skGoogle; Id: 'gemini-3.8-flash'; Name: 'Gemini 3.8 Flash'; Input: 1.5; Cached: 0.15; Output: 7.5; Most: 64000),
+    (Kind: skGoogle; Id: 'gemini-3.5-flash-lite'; Name: 'Gemini 3.5 Flash-Lite'; Input: 0.3; Cached: 0.03; Output: 2.5; Most: 64000));
+  { Of one request to OpenAI, in and out of the cache: from here on all of it costs more. }
+  LONG_STEP = 272000;
+
 function Parsed(const S: string): TJSONObject;
 var
   D: TJSONData;
@@ -137,6 +167,16 @@ begin
   Result := (S <> '') and (Length(S) <= MOST_ID);
   for C in S do
     Result := Result and (C > ' ');
+end;
+
+{ It goes in the address of the request, and a text that the person changed by hand is not to change that. }
+function FitsAddress(const S: string): Boolean;
+var
+  C: Char;
+begin
+  Result := True;
+  for C in S do
+    Result := Result and (C in ['a'..'z', 'A'..'Z', '0'..'9', '-', '.', '_']);
 end;
 
 { US$ of one token, as a text, to US$ of a million. }
@@ -258,6 +298,54 @@ begin
   end;
 end;
 
+function SiteOf(Kind: TServiceKind): string;
+begin
+  Result := SERVICES[Kind].Billing;
+  if Pos(',', Result) > 0 then
+    SetLength(Result, Pos(',', Result) - 1);
+end;
+
+function ListedModels(Kind: TServiceKind): TModels;
+var
+  I: Integer;
+  M: TModelInfo;
+begin
+  Result := nil;
+  for I := 0 to High(LISTED) do
+    if LISTED[I].Kind = Kind then
+    begin
+      M := Default(TModelInfo);
+      M.Service := Kind;
+      M.Id := LISTED[I].Id;
+      M.Name := LISTED[I].Name;
+      M.Input := LISTED[I].Input;
+      M.Output := LISTED[I].Output;
+      M.MostOut := LISTED[I].Most;
+      M.Sees := True;
+      Insert(M, Result, Length(Result));
+    end;
+end;
+
+function ListedCost(Kind: TServiceKind; const Id: string; Fresh, Cached, Written, Output: Int64): Double;
+var
+  I: Integer;
+  InTimes, OutTimes: Double;
+begin
+  Result := -1;
+  InTimes := 1;
+  OutTimes := 1;
+  if (Kind = skOpenAI) and (Fresh + Cached + Written > LONG_STEP) then
+  begin
+    InTimes := 2;
+    OutTimes := 1.5;
+  end;
+  for I := 0 to High(LISTED) do
+    if (LISTED[I].Kind = Kind) and (LISTED[I].Id = Id) then
+      { To write in the cache costs a quarter more than to read what is new. }
+      Result := (InTimes * (Fresh * LISTED[I].Input + Written * LISTED[I].Input * 1.25 + Cached * LISTED[I].Cached) +
+        OutTimes * Output * LISTED[I].Output) / 1000000;
+end;
+
 { From Monday to Friday. The holidays of China are not known here: on them, the cost shown is more than the true one. }
 function Busy(const UTC: TDateTime): Boolean;
 begin
@@ -367,7 +455,7 @@ begin
       M.Output := O.Get('output', Double(-1));
       M.Sees := O.Get('sees', False);
       M.MostOut := Max(0, O.Get('most', 0));
-      Result := Result and GoodId(M.Id) and
+      Result := Result and GoodId(M.Id) and ((M.Service <> skGoogle) or FitsAddress(M.Id)) and
         ((M.Service <> skOllama) or not IsRemote(M.Id));
     except
       { The person may have changed the file by hand. }

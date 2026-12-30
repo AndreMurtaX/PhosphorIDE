@@ -81,7 +81,7 @@ uses
     run backwards. Roadmap item 19 is what found that out. }
   uphosphorclock,
   { The assistant, against a service that this program opens itself. }
-  fpjson, uaiservices, uaikeys, uaiclient, uaidraft, uaiguide,
+  fpjson, uaiservices, uaikeys, uaiclient, uaiprotocol, uaidraft, uaiguide,
   uailookup, uairun, uaiassistant, uaitalk, uaidiff, uaiattach, aiservice;
 
 { The scoreboard, shared with tests/phosphorcontract.lpr. It used to be written
@@ -4355,6 +4355,7 @@ begin
   TestAiDraft;
   TestAiGuide;
   TestAiAssistant;
+  TestAiProtocol;
   TestAiTalk;
   TestAiDiff;
   TestAiAttach;

@@ -134,7 +134,8 @@ type
 
 { What goes before every conversation. }
 function SystemWords: String;
-{ What goes to the service: each one takes a little more, or less, than the others. }
+{ What goes to the service: each one takes a little more, or less, than the others. For
+  OpenAI and Google the client translates it. }
 function BodyFor(const AModel: TModelInfo; AMessages: TJSONArray): TJSONObject;
 { Takes out what the AI thought, which only the model that wrote it can read. }
 procedure ForgetThoughts(AMessages: TJSONArray);
@@ -148,6 +149,7 @@ const
   MostTurns = 60;              // of one request
   Tries = 3;                   // of one message, when the service is busy
   MostWait = 60;               // seconds
+  LongTry = 300000;            // ms
   MostTokens = 64000;          // of one answer
   MostHere = 16000;            // of a model in this computer, which may repeat itself without end
   MostRead = 200000;           // bytes of one file
@@ -681,6 +683,8 @@ begin
     Exit(CostOf(M.Id, U));
   if M.Service = skDeepSeek then
     Exit(DeepSeekCost(M.Id, U.Fresh + U.Written, U.Cached, U.Output, LocalTimeToUniversal(Now)));
+  if M.Service in [skOpenAI, skGoogle] then
+    Exit(ListedCost(M.Service, M.Id, U.Fresh, U.Cached, U.Written, U.Output));
   Result := U.Cost;
   if (Result = 0) and (M.Input >= 0) and (M.Output >= 0) then
     Result := ((U.Fresh + U.Cached + U.Written) * M.Input + U.Output * M.Output) / 1000000;
@@ -786,7 +790,7 @@ function TAiAssistant.Send: TAnswer;
 var
   B: TJSONObject;
   N, Wait: Integer;
-  Until_: QWord;
+  Began, Until_: QWord;
   Price: Double;
 begin
   Result := Default(TAnswer);
@@ -794,6 +798,7 @@ begin
   try
     for N := 1 to Tries do
     begin
+      Began := GetTickCount64;
       Result := FClient.Send(B);
       AddUsage(FUsage, Result.Usage);
       Price := PriceOf(FWith.Model, Result.Usage);
@@ -803,8 +808,9 @@ begin
       Wait := 2 * N;
       if Result.Wait > Wait then
         Wait := Result.Wait;
+      { After so many minutes without an answer the person decides, and not this. }
       if not (Result.Failure in [faNetwork, faTooMany, faBusy]) or (N = Tries) or
-        (Wait > MostWait) then
+        (Wait > MostWait) or ((Result.Failure = faNetwork) and (GetTickCount64 - Began > LongTry)) then
         Exit;
       Put(aeStep, Format(SWait, [Result.Words, Wait]));
       Until_ := GetTickCount64 + QWord(Wait) * 1000;
@@ -1199,11 +1205,12 @@ var
   Turn: Integer;
   A: TAnswer;
   Results, Whole: TJSONArray;
-  Good, Tried: Boolean;
+  Good, Tried, Forgot: Boolean;
   Words: String;
 begin
   Whole := nil;
   Tried := False;
+  Forgot := False;
   try
     for Turn := 1 to MostTurns do
     begin
@@ -1225,6 +1232,13 @@ begin
       end;
       if A.Failure <> faNone then
       begin
+        { A key of another account, with the same model: every later request would fail too. }
+        if (A.Failure = faThoughts) and not Forgot then
+        begin
+          Forgot := True;
+          ForgetThoughts(FMessages);
+          Continue;
+        end;
         if (A.Failure in [faTooLarge, faOther]) and not Tried then
         begin
           if WithoutPictures(A.Words, False) then
@@ -1239,7 +1253,7 @@ begin
           end;
         end;
         { What the service cannot read would stop every request after this one. }
-        Good := (A.Failure = faTooLarge) or (FFiles and (A.Failure = faOther));
+        Good := (A.Failure in [faTooLarge, faRefused]) or (FFiles and (A.Failure = faOther));
         if Good then
           ForgetFrom(FBefore);
         Finish(afFailed, A.Failure, A.Words, Good);

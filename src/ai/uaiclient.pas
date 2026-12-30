@@ -3,7 +3,8 @@ unit uaiclient;
 { FROM THE ASSISTANT OF OCTAFLEX STUDIO, by the same author.
 
   One request to the Messages API of Anthropic, or to a service that takes the same
-  format, with the key of the person. The answer comes
+  format, with the key of the person. For OpenAI and Google, uaiprotocol translates it on the
+  way out and the answer on the way back. The answer comes
   in pieces (server-sent events) and is put together here as the API sent it, so that it can go
   back unchanged in the next request.
 
@@ -36,7 +37,9 @@ type
   end;
 
   TFailure = (faNone, faStopped, faNetwork, faKey, faCredit, faDenied, faModel, faTooLarge,
-    faTooMany, faSpending, faBusy, faRefused, faOther);
+    faTooMany, faSpending, faBusy, faRefused,
+    { It does not take back what it thought before: it may be of another account. }
+    faThoughts, faOther);
 
   TAnswer = record
     Failure: TFailure;
@@ -53,18 +56,22 @@ type
   TEventReader = class
   private
     FLine, FData: RawByteString;
+    FOnNote: TWordsEvent;
+    FQuiet: Boolean;
+    procedure TakeLine;
+    procedure TakeUsage(O: TJSONObject);
+    function Block(O: TJSONObject; out Index: Integer): TJSONObject;
+  protected
     FContent: TJSONArray;
     FInputs: TStringList;       // the input of each tool, as it arrives
     FUsage: TUsage;
     FReason, FErrorType, FErrorWords: string;
-    FDone, FQuiet: Boolean;
-    FOnNote: TWordsEvent;
-    procedure TakeLine;
-    procedure TakeEvent(O: TJSONObject);
-    procedure TakeUsage(O: TJSONObject);
-    function Block(O: TJSONObject; out Index: Integer): TJSONObject;
+    FDone: Boolean;
+    procedure TakeEvent(O: TJSONObject); virtual;
+    { For the person, when it is more than spaces. }
+    procedure Tell(const Words: string);
   public
-    constructor Create;
+    constructor Create; virtual;
     destructor Destroy; override;
     procedure Feed(const Bytes: RawByteString);
     { The content is of who calls. }
@@ -81,6 +88,8 @@ type
     { What it thinks is not told. From Anthropic these are short notes for the person; other services send all of it. }
     property Quiet: Boolean read FQuiet write FQuiet;
   end;
+
+  TEventReaderClass = class of TEventReader;
 
   TAiClient = class
   private
@@ -130,18 +139,20 @@ function TextOf(O: TJSONObject; const Name: string): string;
 implementation
 
 uses
-  {$ifdef WINDOWS}Windows,{$else}Sockets, ssockets, fphttpclient, HtmlTlsVerify,{$endif}
-  jsonparser, uaikeys;
+  {$ifdef WINDOWS}Windows,{$else}Sockets, ssockets, uriparser, fphttpclient, HtmlTlsVerify,{$endif}
+  jsonparser, uaikeys, uaiprotocol;
 
 resourcestring
   SNetwork = 'Could not reach %s: %s. Nothing was lost: check the internet connection and send it again.';
   SKey = '%s did not accept the key. Nothing was lost: set another one in the settings of the assistant, and send it again.';
+  SNewKey = 'One that was just made may take a minute to work.';
+  SRefused = 'The AI did not accept this request. Write it in another way.';
   SCredit = 'The account of %s has no credit left, or its payment has a problem. Add credit at %s, and send it again.';
   SDenied = 'The account of %s does not allow this: %s';
   SModel = 'This model is not available to the account. Choose another one in the settings of the assistant.';
   STooLarge = 'The conversation is too large for the service, and your request came back. Accept what you want to keep, and begin another one with New.';
   STooMany = '%s asked to wait: too many requests in a short time. Send it again in a minute.';
-  SSpending = 'The Anthropic account reached its spending limit. Raise it at platform.claude.com, in Limits, or wait for the next month.';
+  SSpending = 'The account of %s reached its spending limit. Raise it at %s, in Limits, or wait for the next month.';
   SBusy = 'The service of %s is busy or has a problem now (%d). Nothing was lost: send it again in a few minutes.';
   SOther = '%s answered with an error (%d): %s';
   SItSaid = 'The reason, from %s';
@@ -203,15 +214,25 @@ begin
 end;
 
 function LooksLikeKey(const S: string; Kind: TServiceKind): Boolean;
+const
+  { In the middle of every key of OpenAI, and what tells an old one from a key of DeepSeek. }
+  OPENAI_MARK = 'T3BlbkFJ';
 var
   C: Char;
 begin
   Result := (SERVICES[Kind].KeyStart <> '') and (Pos(SERVICES[Kind].KeyStart, S) = 1) and (Length(S) >= 30) and (Length(S) <= 400);
+  { Google has two kinds of key, and its pages do not say how either begins: only what is plainly not one is
+    refused. }
+  if Kind = skGoogle then
+    Result := (Length(S) >= 30) and (Length(S) <= 400) and (Pos('sk-', S) <> 1);
   for C in S do
-    Result := Result and (C in ['A'..'Z', 'a'..'z', '0'..'9', '-', '_']);
-  { The keys of the others begin with sk- too, and have another mark after it. }
+    Result := Result and ((C in ['A'..'Z', 'a'..'z', '0'..'9', '-', '_']) or ((Kind = skGoogle) and (C = '.')));
+  { The keys of the others begin with sk- too, and have another mark after it, or are shorter. }
   if Kind = skDeepSeek then
-    Result := Result and (Pos('-', S, Length(SERVICES[Kind].KeyStart) + 1) = 0);
+    Result := Result and (Pos('-', S, Length(SERVICES[Kind].KeyStart) + 1) = 0) and (Pos(OPENAI_MARK, S) = 0);
+  if Kind = skOpenAI then
+    Result := Result and (Pos(SERVICES[skAnthropic].KeyStart, S) <> 1) and (Pos(SERVICES[skOpenRouter].KeyStart, S) <> 1) and
+      (Length(S) >= 40);
 end;
 
 function KeyOfAnother(const S: string; Kind: TServiceKind; out Other: TServiceKind): Boolean;
@@ -223,7 +244,7 @@ begin
   if LooksLikeKey(S, Kind) then
     Exit;
   for K in TServiceKind do
-    if LooksLikeKey(S, K) then
+    if LooksLikeKey(S, K) and ((K <> skGoogle) or (Pos('AIza', S) = 1) or (Pos('AQ.', S) = 1)) then
     begin
       Other := K;
       Exit(True);
@@ -300,7 +321,7 @@ end;
 { Each service has its own words for a conversation that does not fit. }
 function SaysTooLong(const Body: string): Boolean;
 const
-  Ways: array[0..6] of string = ('prompt is too long', 'context_length_exceeded',
+  Ways: array[0..7] of string = ('exceeds the maximum number of tokens', 'prompt is too long', 'context_length_exceeded',
     'context length', 'context window', 'context size', 'context limit', 'too many tokens');
 var
   S, Low: string;
@@ -315,6 +336,12 @@ function FailureOf(Status: Integer; const Body: string; out Words: string; Kind:
 var
   O, E: TJSONObject;
   What, Said, Code, Name: string;
+
+  function OneOf(const All: string): Boolean;
+  begin
+    Result := ((Code <> '') and (Pos(' ' + Code + ' ', All) > 0)) or ((What <> '') and (Pos(' ' + What + ' ', All) > 0));
+  end;
+
 begin
   Name := SERVICES[Kind].Name;
   O := ReadObject(Body);
@@ -323,34 +350,58 @@ begin
     What := TextOf(E, 'type');
     Said := TextOf(E, 'message');
     Code := TextOf(ObjectOf(E, 'details'), 'error_code');
+    { OpenAI says the reason in a code, and Google in a word of its own. }
+    if Code = '' then
+      Code := TextOf(E, 'code');
+    if What = '' then
+      What := TextOf(E, 'status');
   finally
     O.Free;
   end;
-  if (Status = 401) or (What = 'authentication_error') then
+  if OneOf(' invalid_encrypted_content MISSING_THOUGHT_SIGNATURE ') or
+    ((Kind = skGoogle) and (Status = 400) and ((Pos('thought_signature', LowerCase(Said)) > 0) or
+    (Pos('thought signature', LowerCase(Said)) > 0))) then
+    Result := faThoughts
+  { OpenAI says so of a request that its rules stop, and that the same one is not to be sent again.
+    A picture that they stop is another matter: it may be one of ours, and goes out alone. }
+  else if (Kind = skOpenAI) and ((Code = 'invalid_prompt') or
+    ((Pos('_policy', Code) > 0) and (Pos('image_', Code) <> 1))) then
+    Result := faRefused
+  else if (Status = 401) or OneOf(' authentication_error invalid_api_key UNAUTHENTICATED ') or
+    { Google says this one with a 400, as a wrong request. }
+    (Pos('API_KEY_INVALID', Body) > 0) then
     Result := faKey
-  else if (Status = 402) or (What = 'billing_error') or
+  else if OneOf(' enforced_spend_limit_reached organization_spend_limit_exceeded project_spend_limit_exceeded ' +
+    'api_key_spend_limit_exceeded organization_usage_limit_exceeded ') then
+    Result := faSpending
+  { OpenAI says these with a 429, as if it were enough to wait. }
+  else if (Status = 402) or OneOf(' billing_error credit_balance_exhausted billing_not_active insufficient_quota ') or
     { Anthropic says this one with a 400, as a wrong request. }
     (Pos('credit balance is too low', Said) > 0) then
     Result := faCredit
-  else if Code = 'enforced_spend_limit_reached' then
-    Result := faSpending
-  else if (Status = 403) or (What = 'permission_error') then
+  else if (Status = 403) or OneOf(' permission_error PERMISSION_DENIED ') then
     Result := faDenied
-  else if (Status = 404) or (What = 'not_found_error') then
+  else if (Status = 404) or OneOf(' not_found_error model_not_found NOT_FOUND ') then
     Result := faModel
   else if (Status = 413) or (What = 'request_too_large') or
     ((Status <> 429) and SaysTooLong(Body)) then
     Result := faTooLarge
-  else if (Status = 429) or (What = 'rate_limit_error') then
+  else if (Status = 429) or OneOf(' rate_limit_error rate_limit_exceeded slow_down RESOURCE_EXHAUSTED ') then
     Result := faTooMany
-  else if (Status >= 500) or (What = 'overloaded_error') or (What = 'api_error') or (What = 'timeout_error') then
+  else if (Status >= 500) or OneOf(' overloaded_error api_error timeout_error server_error server_is_overloaded UNAVAILABLE INTERNAL DEADLINE_EXCEEDED ') then
     Result := faBusy
   else
     Result := faOther;
   case Result of
-    faKey: Words := Format(SKey, [Name]);
+    faKey:
+      begin
+        Words := Format(SKey, [Name]);
+        if Kind = skGoogle then
+          Words := Words + ' ' + SNewKey;
+      end;
+    faRefused: Words := SRefused;
     faCredit: Words := Format(SCredit, [Name, SERVICES[Kind].Billing]);
-    faSpending: Words := SSpending;
+    faSpending: Words := Format(SSpending, [Name, SiteOf(Kind)]);
     faDenied: Words := Format(SDenied, [Name, Said]);
     faModel: Words := SModel;
     faTooLarge: Words := NoRoom(Kind);
@@ -360,7 +411,9 @@ begin
     Words := Format(SOther, [Name, Status, Said]);
   end;
   { The reason may be one that waiting does not solve, such as a model that does not fit in the memory. }
-  if (Kind <> skAnthropic) and (Result in [faBusy, faModel]) then
+  if ((Kind <> skAnthropic) and (Result in [faBusy, faModel, faRefused])) or
+    { Of a day, in the free tier of Google, and then a minute is not enough. }
+    ((Kind in [skOpenAI, skGoogle]) and (Result = faTooMany)) then
   begin
     if Said <> '' then
       Words := Words + ' ' + Format(SItSaid, [Name + ', "' + Copy(Said, 1, 400) + '"'])
@@ -428,6 +481,12 @@ begin
     finally
       O.Free;
     end;
+end;
+
+procedure TEventReader.Tell(const Words: string);
+begin
+  if Assigned(FOnNote) and (Trim(Words) <> '') then
+    FOnNote(Trim(Words));
 end;
 
 procedure TEventReader.TakeUsage(O: TJSONObject);
@@ -518,10 +577,10 @@ begin
         Input := TJSONObject.Create(['INVALID_JSON', FInputs[I]]);
       B.Elements['input'] := Input;
     end
-    else if Assigned(FOnNote) and not FQuiet and (Piece = 'thinking') and (Trim(TextOf(B, 'thinking')) <> '') then
-      FOnNote(Trim(TextOf(B, 'thinking')))
-    else if Assigned(FOnNote) and (Piece = 'text') and (Trim(TextOf(B, 'text')) <> '') then
-      FOnNote(Trim(TextOf(B, 'text')));
+    else if not FQuiet and (Piece = 'thinking') then
+      Tell(TextOf(B, 'thinking'))
+    else if Piece = 'text' then
+      Tell(TextOf(B, 'text'));
   end
   else if Kind = 'message_delta' then
   begin
@@ -592,16 +651,35 @@ var
   Reader: TEventReader;
   Status: Integer;
   Head: RawByteString;
-  Defect: string;
+  Defect, Path: string;
   Sent: Boolean;
+  Own: TJSONObject;            // the request, in the format of the service
 begin
   Result := Default(TAnswer);
-  Reader := TEventReader.Create;
+  Path := SERVICES[FKind].Path;
+  Own := nil;
+  case FKind of
+    skOpenAI: Reader := TOpenAiReader.Create;
+    skGoogle: Reader := TGoogleReader.Create;
+  else
+    Reader := TEventReader.Create;
+  end;
   try
+    if FKind = skOpenAI then
+      Own := OpenAiBody(Body)
+    else if FKind = skGoogle then
+    begin
+      Own := GoogleBody(Body);
+      Path := Format(Path, [TextOf(Body, 'model')]);
+    end;
+    if Own <> nil then
+      Body := Own;
     Reader.OnNote := FOnNote;
     Reader.Quiet := FKind <> skAnthropic;
-    Sent := Post('POST', SERVICES[FKind].Path, Body.AsJSON, Reader, Status, Result.Wait, Head, Defect);
+    Sent := Post('POST', Path, Body.AsJSON, Reader, Status, Result.Wait, Head, Defect);
     Result.Usage := Reader.Usage;
+    if (FKind = skGoogle) and (Result.Wait = 0) and (Head <> '') then
+      Result.Wait := GoogleWait(Head);
     if FStopped then
       Result.Failure := faStopped
     else if Sent and (Status <> 200) then
@@ -623,6 +701,7 @@ begin
     Result.Words := WithoutKey(Result.Words, FKey);
   finally
     Reader.Free;
+    Own.Free;
   end;
 end;
 
@@ -632,6 +711,7 @@ const
   TO_ANSWER = 180000;
   { A model in this computer first reads all the instructions, and says nothing meanwhile. }
   TO_ANSWER_HERE = 1800000;
+  TO_ANSWER_SILENT = 1200000;
   MOST_HEAD = 65536;
   MOST_WHOLE = 32 * 1024 * 1024;
   VERSION = '2026-10-21';
@@ -643,6 +723,9 @@ begin
   Result := TO_ANSWER;
   if Kind = skOllama then
     Result := TO_ANSWER_HERE;
+  { They may think in silence. Google asks for 20 minutes; OpenAI does not say. }
+  if Kind in [skOpenAI, skGoogle] then
+    Result := TO_ANSWER_SILENT;
 end;
 
 { Talks: a request of the conversation. The list of OpenRouter with the version of Anthropic comes without prices.
@@ -652,6 +735,8 @@ begin
   Result := TStringArray.Create('content-type', 'application/json', 'accept', 'text/event-stream');
   case Kind of
     skAnthropic: Result := Concat(Result, TStringArray.Create('anthropic-version', VERSION, 'anthropic-beta', BETAS, 'x-api-key', Key));
+    skOpenAI: Result := Concat(Result, TStringArray.Create('authorization', 'Bearer ' + Key));
+    skGoogle: Result := Concat(Result, TStringArray.Create('x-goog-api-key', Key));
     skOpenRouter:
       begin
         if Talks then
@@ -867,6 +952,7 @@ type
     FHandler: TSocketHandler;
   protected
     function GetSocketHandler(const UseSSL: Boolean): TSocketHandler; override;
+    procedure SendRequest(const AMethod: string; URI: TURI); override;
   public
     procedure Break_;
   end;
@@ -886,6 +972,22 @@ function THttp.GetSocketHandler(const UseSSL: Boolean): TSocketHandler;
 begin
   Result := inherited GetSocketHandler(UseSSL);
   FHandler := Result;
+end;
+
+{ ParseURI (FPC 3.2.2) takes no last name that has a colon, as the one of Google does: all of it
+  stays in the path, and the request goes with a / at its end. Found on Linux on 2026-12-30;
+  Windows has a client of its own. }
+procedure THttp.SendRequest(const AMethod: string; URI: TURI);
+var
+  P: Integer;
+begin
+  P := LastDelimiter('/', URI.Path);
+  if (URI.Document = '') and (P > 0) and (P < Length(URI.Path)) then
+  begin
+    URI.Document := Copy(URI.Path, P + 1, MaxInt);
+    SetLength(URI.Path, P);
+  end;
+  inherited SendRequest(AMethod, URI);
 end;
 
 { The read that waits in the other thread ends at once. }

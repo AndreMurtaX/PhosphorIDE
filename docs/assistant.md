@@ -6,10 +6,15 @@ get the differences. **Nothing changes in your files before you accept.**
 
 ## What it needs
 
-- **A service and a key.** Anthropic, OpenRouter, DeepSeek, or **Ollama**, with a model in
-  your own computer and no key. The button with the name of the model opens the settings.
+- **A service and a key.** Anthropic, OpenAI, Google, OpenRouter, DeepSeek, or **Ollama**,
+  with a model in your own computer and no key. OpenRouter gives the models of many companies
+  with one key. The button with the name of the model opens the settings.
   The use is charged by the service, on your key; the panel shows what the conversation
-  cost so far, when the service or its prices tell.
+  cost so far, when the service or its prices tell. For OpenAI, Google and DeepSeek it is
+  counted here from their price lists, read on 2026-12-30, so the bill of the service is the one
+  that is right. Gemini 3.8 Flash has the price it takes on 2027-01-01. An answer of OpenAI that
+  was stopped in the middle is charged by it and is not in the sum, for it tells the use only at
+  the end.
 - **A `phosphor`**, to check what was written. To also *run* it, the host has to know
   `--no-network` and `--no-clipboard`, and to see a program that opens a window, `phosphor look`. One that does
   not is used for what it can, and the AI is told so.
@@ -26,6 +31,17 @@ pictures of its window. They are of that window alone, never of your screen. The
 may ask for another file of the folder; you see its name, and it is read only if you allow
 it. Hidden files, keys and databases are not even asked for. With Ollama nothing leaves: the
 models that Ollama runs in its own servers are not offered here.
+
+What the service does with it is in its own terms. Two things are worth knowing:
+
+- **Google without billing.** On its free tier Google uses what you send to improve its
+  products, and people may read it. With billing on, it says that it does not. The settings
+  say so beside the key. The cost that the panel shows is then what it would have been.
+- **OpenAI** is asked to keep no conversation (`store` is false). The editor sends the whole
+  of it again at each step, as it does to every service.
+
+A conversation may go on with another service: the new one gets the texts, the pictures and
+the steps, and not what the one before it thought.
 
 ## A request
 
@@ -94,6 +110,7 @@ holds the copies, and is emptied at every start.
 | `src/ai/uairun.pas` | the copy and its fences: the third way to the host |
 | `src/ai/uaiassistant.pas` | the conversation and its eight tools, in a thread |
 | `src/ai/uaiclient.pas`, `uaiservices.pas`, `uaikeys.pas` | the connection, the services, the keyring |
+| `src/ai/uaiprotocol.pas` | OpenAI and Google: the request and the answer, each in its own format |
 | `src/ai/uaiguide.pas` | what the AI is told of Phosphor. **Generated** by `tools/gen-guide.py` |
 | `src/ai/uaidiff.pas`, `uaiattach.pas`, `uaitalk.pas` | differences, attachments, the record |
 | `src/uaipanel.pas`, `uaitalkview.pas`, `uaiforms.pas` | what is on the screen |

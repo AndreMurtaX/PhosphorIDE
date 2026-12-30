@@ -47,7 +47,7 @@ Nothing is done on a claim. An increment is complete when all five hold:
    pass `-vewn` in `CustomOptions`; a note is a defect until proven cosmetic, and it is
    never suppressed.
 2. **Two binaries, and they answer different questions.**
-   `bin/phosphoridetest` is **all green** -- 1483 checks on Windows and 1470 on Linux and macOS on 2026-12-30, exit 0: the
+   `bin/phosphoridetest` is **all green** -- 1599 checks on Windows and 1586 on Linux and macOS on 2026-12-30, exit 0: the
    thirteen are about servers and drives, which only Windows has. The count is
    printed; if it went down, something was deleted. It is HERMETIC: it spawns
    nothing, needs no other repository, and runs the same on a machine that has
@@ -64,7 +64,7 @@ Nothing is done on a claim. An increment is complete when all five hold:
    tests `uphosphormsg.pas` against strings THIS repository wrote down; this one
    is the only thing that notices when the host rewords a message, renumbers an
    exit code or moves a diagnostic to stdout, each of which silently breaks
-   jump-to-error while all 1483 of those checks stay green. It **exits 77 and says
+   jump-to-error while all 1599 of those checks stay green. It **exits 77 and says
    so** when no host is found, because a check that quietly does not run reads as
    a pass; `--require-host` removes the skip, and CI passes it because the binary
    is built two steps earlier there.

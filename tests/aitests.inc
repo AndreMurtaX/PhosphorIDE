@@ -949,6 +949,440 @@ begin
   end;
 end;
 
+{ ---- OpenAI and Google ---- }
+
+const
+  OpenAiKey = 'sk-proj-test-0123456789abcdefghijklmnopqrstuvwxyz';
+  GoogleKey = 'AIzaTest0123456789abcdefghijklmnopqrstu';
+
+{ An answer in events, each one a JSON. }
+function Events(const AAll: array of String): TReply;
+var
+  S, All: String;
+begin
+  All := '';
+  for S in AAll do
+    All := All + 'event: x'#13#10'data: ' + S + #13#10#13#10;
+  Result := Reply(200, All, 'Content-Type: text/event-stream'#13#10);
+end;
+
+function Done_(const AItem: String): String;
+begin
+  Result := '{"type":"response.output_item.done","output_index":0,"item":' + AItem + '}';
+end;
+
+const
+  Completed = '{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":1000,' +
+    '"input_tokens_details":{"cached_tokens":600,"cache_write_tokens":100},"output_tokens":50}}}';
+
+procedure TestAiProtocol;
+var
+  G: TReply;
+  R: TEventReader;
+  Notes: TNotes;
+  C: TAiClient;
+  F: TFakeService;
+  Ans: TAnswer;
+  Body, Own, O: TJSONObject;
+  A: TJSONArray;
+  S, Words, Whole, Home: String;
+  Same: Boolean;
+  I: Integer;
+  Other: TServiceKind;
+  L: TModels;
+  M: TModelInfo;
+  Disk: TDisk;
+  Files: TAiSources;
+  T: TTalker;
+
+  function Sent(AKind: TServiceKind; const AKey: String; const AReply: TReply): TAnswer;
+  begin
+    F := TFakeService.Create([AReply]);
+    C := TAiClient.Create(AKey, AKind, F.Origin);
+    try
+      Result := C.Send(Body);
+    finally
+      S := F.Request(0);
+      C.Free;
+      F.Free;
+    end;
+  end;
+
+  { How one that is no answer ends. }
+  function Fails(AKind: TServiceKind; const AReply: TReply): String;
+  var
+    One: TAnswer;
+  begin
+    One := Sent(AKind, OpenAiKey, AReply);
+    Words := One.Words;
+    I := One.Wait;
+    Result := FailureName(One.Failure);
+    if One.Failure = faNone then
+      Result := One.Reason;
+    One.Content.Free;
+  end;
+
+  function Same_(AReader: TEventReaderClass): Boolean;
+  var
+    Cut: Integer;
+  begin
+    Result := True;
+    for Cut := 1 to Length(G.Body) - 1 do
+    begin
+      R := AReader.Create;
+      R.Feed(Copy(G.Body, 1, Cut));
+      R.Feed(Copy(G.Body, Cut + 1, MaxInt));
+      Result := Result and R.Done and (R.Content.AsJSON = Whole);
+      R.Free;
+    end;
+  end;
+
+begin
+  Group('uaiprotocol: the keys and the models');
+
+  Check('a key of OpenAI is one', LooksLikeKey(OpenAiKey, skOpenAI));
+  Check('  and one of Anthropic is not', not LooksLikeKey(TestKey, skOpenAI) and
+    KeyOfAnother(TestKey, skOpenAI, Other) and (Other = skAnthropic));
+  Check('  nor one of DeepSeek', KeyOfAnother('sk-0123456789abcdef0123456789abcdef', skOpenAI, Other) and
+    (Other = skDeepSeek));
+  Check('  and it is not of DeepSeek', KeyOfAnother(OpenAiKey, skDeepSeek, Other) and (Other = skOpenAI));
+  { In two pieces, or GitHub takes it for a true one and refuses the push. }
+  Check('  nor is an old one', KeyOfAnother('sk-0123456789abcdefghijT3Blb' + 'kFJ0123456789abcdefghij', skDeepSeek, Other) and
+    (Other = skOpenAI));
+  Check('both keys of Google are', LooksLikeKey(GoogleKey, skGoogle) and
+    LooksLikeKey('AQ.Test0123456789_abcdefghijklmnopqrstu', skGoogle));
+  Check('  and are told from the others', KeyOfAnother(GoogleKey, skOpenAI, Other) and (Other = skGoogle) and
+    KeyOfAnother(OpenAiKey, skGoogle, Other) and (Other = skOpenAI));
+  Check('  but a long word is of nobody', not KeyOfAnother(StringOfChar('x', 40), skAnthropic, Other));
+
+  for Other in [skOpenAI, skGoogle] do
+  begin
+    L := ListedModels(Other);
+    Same := Length(L) > 0;
+    for M in L do
+      Same := Same and (M.Service = Other) and M.Sees and (M.MostOut > 0) and
+        ModelFrom(WordsOf(M), L[0]) and (L[0].Id = M.Id) and
+        (Abs(ListedCost(Other, M.Id, 1000, 0, 0, 1000) - (M.Input + M.Output) / 1000) < 1e-9);
+    Check('the models of ' + SERVICES[Other].Name + ' have a price and are kept', Same);
+  end;
+  Check('a long request to OpenAI costs more', Abs(ListedCost(skOpenAI, 'gpt-6.2-sol', 300000, 0, 0, 100000) - 2.7) < 1e-9);
+  Check('  and what goes into the cache too', Abs(ListedCost(skOpenAI, 'gpt-6.2-sol', 0, 0, 100000, 0) - 0.25) < 1e-9);
+  Check('no price is made up', ListedCost(skGoogle, 'gpt-6.2-sol', 1, 1, 1, 1) < 0);
+  Check('a name that would change the address is not taken',
+    not ModelFrom('{"service":"Google","id":"../x?key=1"}', M));
+
+  Group('uaiprotocol: what comes from OpenAI');
+
+  G := Events(['{"type":"response.created","response":{"id":"r"}}',
+    '{"type":"response.output_item.added","output_index":0,"item":{"type":"reasoning","id":"rs_1","encrypted_content":"half"}}',
+    Done_('{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"whole","status":"completed"}'),
+    '{"type":"response.output_text.delta","delta":"I "}',
+    Done_('{"type":"message","id":"msg_1","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"I w\u00edll."}]}'),
+    Done_('{"type":"function_call","id":"fc_1","call_id":"call_1","name":"read_file","arguments":"{\"path\":\"a.bas\"}"}'),
+    Done_('{"type":"function_call","id":"fc_2","call_id":"call_2","name":"check_program","arguments":""}'),
+    Done_('{"type":"function_call","id":"fc_3","call_id":"call_3","name":"write_file","arguments":"{\"path\":"}'),
+    Completed]);
+  R := TOpenAiReader.Create;
+  Notes := TNotes.Create;
+  R.OnNote := @Notes.Take;
+  R.Feed(G.Body);
+  Whole := R.Content.AsJSON;
+  Check('it ended', R.Done and (R.Reason = 'end_turn'));
+  CheckEq('the words are told once', 'I w'#$C3#$AD'll.|', Notes.All);
+  CheckEqInt('a thought, a phase, a text and three calls', 6, R.Content.Count);
+  CheckEq('  the thought is the one that is whole', 'whole',
+    R.Content.Objects[0].Objects['item'].Strings['encrypted_content']);
+  CheckEq('  a call has the name of the call, and not of the item', 'call_1', R.Content.Objects[3].Strings['id']);
+  CheckEq('  and an object', 'a.bas', R.Content.Objects[3].Objects['input'].Strings['path']);
+  CheckEqInt('  that may be empty', 0, R.Content.Objects[4].Objects['input'].Count);
+  Check('  or says that it is broken', R.Content.Objects[5].Objects['input'].Find('INVALID_JSON') <> nil);
+  Check('what was in the cache is counted once', (R.Usage.Fresh = 300) and (R.Usage.Cached = 600) and
+    (R.Usage.Written = 100) and (R.Usage.Output = 50));
+  R.Free;
+  Notes.Free;
+  Check('cut at any byte it is the same', Same_(TOpenAiReader));
+
+  Body := TJSONObject(GetJSON('{"model":"gpt-6.2-sol","max_tokens":64000,"stream":true,' +
+    '"system":[{"type":"text","text":"Be good."}],' +
+    '"tools":[{"name":"run","description":"runs","input_schema":{"type":"object","properties":{"input":{"type":"string"}},"required":[]}}],' +
+    '"messages":[{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"UE5H"}},' +
+    '{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"UERG"}},{"type":"text","text":"Look"}]},' +
+    '{"role":"assistant","content":' + Whole + '},' +
+    '{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_1","content":"x = 1"},' +
+    '{"type":"tool_result","tool_use_id":"call_2","content":"no host","is_error":true},' +
+    '{"type":"tool_result","tool_use_id":"call_3","content":"bad","is_error":true},' +
+    '{"type":"text","text":"1.png of look_at_program:"},' +
+    '{"type":"image","source":{"type":"base64","media_type":"image/png","data":"UE5H"}}]},' +
+    '{"role":"assistant","content":[{"type":"thinking","thinking":"of another","signature":"s"},{"type":"text","text":"Cut"},' +
+    '{"type":"openai_thought","item":{"type":"reasoning","id":"rs_9","summary":[],"encrypted_content":"alone"}}]},' +
+    '{"role":"user","content":[{"type":"text","text":"Go on."}]}]}'));
+  Disk := nil;
+  T := nil;
+  Home := IncludeTrailingPathDelimiter(GetTempDir) + Format('phosphor-ai-two-%d', [GetProcessID]) + PathDelim;
+  try
+    Group('uaiprotocol: what goes to OpenAI');
+
+    Own := OpenAiBody(Body);
+    try
+      Check('nothing is kept there', not Own.Booleans['store'] and Own.Booleans['stream']);
+      CheckEqInt('how much it may write', 64000, Own.Integers['max_output_tokens']);
+      Check('a tool, whose arguments may be left out', not Own.Arrays['tools'].Objects[0].Booleans['strict'] and
+        (Own.Arrays['tools'].Objects[0].Strings['type'] = 'function'));
+      A := Own.Arrays['input'];
+      Check('the instructions come first, where the cache takes them', (Own.Find('instructions') = nil) and
+        (A.Objects[0].Strings['role'] = 'developer') and (A.Objects[0].Strings['content'] = 'Be good.'));
+      A.Delete(0);
+      Whole := '';
+      for I := 0 to A.Count - 1 do
+        Whole := Whole + A.Objects[I].Strings['type'] + ' ';
+      CheckEq('each thing is an item, in its order', 'message reasoning message function_call function_call function_call ' +
+        'function_call_output function_call_output function_call_output message message message ', Whole);
+      CheckEq('  a picture', 'data:image/png;base64,UE5H',
+        A.Objects[0].Arrays['content'].Objects[0].Strings['image_url']);
+      CheckEq('  a PDF', 'data:application/pdf;base64,UERG',
+        A.Objects[0].Arrays['content'].Objects[1].Strings['file_data']);
+      Check('  the thought goes back as it came, without its state', (A.Objects[1].Strings['encrypted_content'] = 'whole') and
+        (A.Objects[1].Strings['id'] = 'rs_1') and (A.Objects[1].Find('status') = nil));
+      CheckEq('  and the phase of the words', 'commentary', A.Objects[2].Strings['phase']);
+      CheckEq('  a call', '{"path":"a.bas"}', StringReplace(A.Objects[3].Strings['arguments'], ' ', '', [rfReplaceAll]));
+      Check('  its answer, and one that failed', (A.Objects[6].Strings['output'] = 'x = 1') and
+        (A.Objects[7].Strings['output'] = 'It failed: no host'));
+      Check('  a thought with nothing after it, or of another service, does not go',
+        (Pos('alone', Own.AsJSON) = 0) and (Pos('of another', Own.AsJSON) = 0));
+    finally
+      Own.Free;
+    end;
+
+    Ans := Sent(skOpenAI, OpenAiKey, G);
+    CheckEq('a request to it', 'faNone', FailureName(Ans.Failure));
+    Ans.Content.Free;
+    Check('  has its address and its key', (Pos('POST /v1/responses HTTP', S) = 1) and
+      (Pos('authorization: bearer ' + OpenAiKey, LowerCase(S)) > 0));
+    Check('  and nothing of Anthropic', Pos('anthropic', LowerCase(Copy(S, 1, Pos(#13#10#13#10, S)))) = 0);
+    Check('  the body here is not touched', Body.Find('messages') <> nil);
+
+    CheckEq('an answer that was cut', 'max_tokens', Fails(skOpenAI,
+      Events(['{"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}'])));
+    CheckEq('one that was refused', 'refusal', Fails(skOpenAI,
+      Events([Done_('{"type":"message","content":[{"type":"refusal","refusal":"no"}]}'), Completed])));
+    CheckEq('  or stopped by a filter', 'refusal', Fails(skOpenAI,
+      Events(['{"type":"response.incomplete","response":{"incomplete_details":{"reason":"content_filter"}}}'])));
+    CheckEq('one that failed', 'faBusy', Fails(skOpenAI,
+      Events(['{"type":"response.failed","response":{"error":{"code":"server_error","message":"oops"}}}'])));
+    CheckEq('  in an event of its own', 'faTooMany', Fails(skOpenAI,
+      Events(['{"type":"error","code":"rate_limit_exceeded","message":"slow"}'])));
+    CheckEq('one that did not end', 'faNetwork', Fails(skOpenAI, Events([Done_('{"type":"message","content":[]}')])));
+    CheckEq('no credit is not a wait', 'faCredit', Fails(skOpenAI, Reply(429,
+      '{"error":{"type":"insufficient_quota","code":"credit_balance_exhausted","message":"You exceeded"}}')));
+    Check('  and says where to add it', Pos('platform.openai.com', Words) > 0);
+    CheckEq('nor is a limit of the account', 'faSpending', Fails(skOpenAI, Reply(429,
+      '{"error":{"type":"insufficient_quota","code":"project_spend_limit_exceeded","message":"x"}}')));
+    Check('  which is of OpenAI', (Pos('OpenAI', Words) > 0) and (Pos('Anthropic', Words) = 0));
+    CheckEq('too many', 'faTooMany', Fails(skOpenAI, Reply(429,
+      '{"error":{"type":"requests","code":"rate_limit_exceeded","message":"x"}}', 'Retry-After: 9'#13#10)));
+    CheckEqInt('  and how long to wait', 9, I);
+    CheckEq('a wrong key', 'faKey', Fails(skOpenAI, Reply(401, '{"error":{"code":"invalid_api_key"}}')));
+    CheckEq('a model that is not there', 'faModel', Fails(skOpenAI, Reply(404, '{"error":{"code":"model_not_found"}}')));
+    CheckEq('a request that its rules stop', 'faRefused', Fails(skOpenAI, Reply(400,
+      '{"error":{"type":"invalid_request_error","code":"invalid_prompt","message":"flagged"}}')));
+    CheckEq('  but not of a picture, which may be taken out', 'faOther', Fails(skOpenAI, Reply(400,
+      '{"error":{"code":"image_content_policy_violation","message":"x"}}')));
+    CheckEq('  or in the middle', 'faRefused', Fails(skOpenAI,
+      Events(['{"type":"response.failed","response":{"error":{"code":"bio_policy","message":"x"}}}'])));
+    CheckEq('too long', 'faTooLarge', Fails(skOpenAI, Reply(400,
+      '{"error":{"type":"invalid_request_error","code":"context_length_exceeded","message":"x"}}')));
+
+    Group('uaiprotocol: what comes from Google');
+
+    G := Events(['{"candidates":[{"content":{"role":"model","parts":[{"text":"hidden","thought":true}]}}],"usageMetadata":{"promptTokenCount":1000}}',
+      '{"candidates":[{"content":{"role":"model","parts":[{"text":"I "}]}}]}',
+      '{"candidates":[{"content":{"role":"model","parts":[{"text":"will.","thoughtSignature":"QUJD"}]}}]}',
+      '{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"id":"f1","name":"read_file","args":{"path":"a.bas"}},"thoughtSignature":"REVG"},' +
+      '{"functionCall":{"name":"check_program"}}]}}]}',
+      '{"candidates":[{"content":{"role":"model","parts":[{"text":"","thoughtSignature":"R0hJ"}]},"finishReason":"STOP"}],' +
+      '"usageMetadata":{"promptTokenCount":1000,"cachedContentTokenCount":600,"candidatesTokenCount":40,"thoughtsTokenCount":10}}']);
+    R := TGoogleReader.Create;
+    Notes := TNotes.Create;
+    R.OnNote := @Notes.Take;
+    R.Feed(G.Body);
+    Check('it ended', R.Done and (R.Reason = 'end_turn'));
+    CheckEq('the words are told whole, and what it thought is not', 'I will.|', Notes.All);
+    CheckEqInt('two texts, for one is signed, two calls, and three signatures', 7, R.Content.Count);
+    CheckEq('  a call keeps its name', 'f1', R.Content.Objects[4].Strings['id']);
+    Check('  and one that has none gets it', Length(R.Content.Objects[5].Strings['id']) > 20);
+    Check('the last totals count, and what it thought is paid', (R.Usage.Fresh = 400) and (R.Usage.Cached = 600) and
+      (R.Usage.Output = 50));
+    R.Content.Objects[5].Strings['id'] := 'f2';
+    Whole := R.Content.AsJSON;
+    R.Free;
+    Notes.Free;
+
+    G := Events(['{"candidates":[{"content":{"parts":[{"text":"Ol\u00e1"}]}}]}',
+      '{"candidates":[{"content":{"parts":[{"functionCall":{"id":"f1","name":"a","args":{}}}]},"finishReason":"STOP"}]}']);
+    R := TGoogleReader.Create;
+    R.Feed(G.Body);
+    S := Whole;
+    Whole := R.Content.AsJSON;
+    R.Free;
+    Check('cut at any byte it is the same', Same_(TGoogleReader));
+    Whole := S;
+
+    R := TGoogleReader.Create;
+    R.Feed(Events(['{"candidates":[{"content":{"parts":[{"text":"Hello","thoughtSignature":"QUJD"},{"text":" "},' +
+      '{"text":"you","thoughtSignature":"REVG"}]},"finishReason":"STOP"}]}']).Body);
+    O := TJSONObject.Create(['model', 'x', 'messages', TJSONArray.Create([
+      TJSONObject.Create(['role', 'assistant', 'content', R.Take])])]);
+    R.Free;
+    Own := GoogleBody(O);
+    S := '';
+    for I := 0 to 2 do
+      S := S + Own.Arrays['contents'].Objects[0].Arrays['parts'].Objects[I].Strings['text'];
+    CheckEq('a space between two signed texts goes back', 'Hello you', S);
+    Own.Free;
+    O.Free;
+
+    Group('uaiprotocol: what goes to Google');
+
+    Body.Arrays['messages'].Objects[1].Arrays['content'] := TJSONArray(GetJSON(Whole));
+    Body.Arrays['messages'].Objects[2].Arrays['content'] := TJSONArray(GetJSON(
+      '[{"type":"tool_result","tool_use_id":"f1","content":"x = 1"},{"type":"tool_result","tool_use_id":"f2","content":"no","is_error":true},' +
+      '{"type":"text","text":"1.png of look_at_program:"},{"type":"image","source":{"media_type":"image/png","data":"UE5H"}},' +
+      '{"type":"text","text":"(one was not taken)"},{"type":"text","text":"2.png of look_at_program:"},{"type":"image","source":{"media_type":"image/png","data":"UE5I"}},' +
+      '{"type":"text","text":"the end"}]'));
+    Body.Arrays['messages'].Objects[3].Arrays['content'] := TJSONArray(GetJSON(
+      '[{"type":"thinking","thinking":"of another"},{"type":"tool_use","id":"t1","name":"run","input":{}},{"type":"tool_use","id":"t2","name":"run","input":{}}]'));
+    Own := GoogleBody(Body);
+    try
+      CheckEq('the instructions', 'Be good.',
+        Own.Objects['systemInstruction'].Arrays['parts'].Objects[0].Strings['text']);
+      Check('nothing that it does not know', (Own.Find('model') = nil) and (Own.Find('stream') = nil));
+      CheckEq('a tool', 'run', Own.Arrays['tools'].Objects[0].Arrays['functionDeclarations'].Objects[0].Strings['name']);
+      A := Own.Arrays['contents'];
+      Check('who speaks', (A.Objects[0].Strings['role'] = 'user') and (A.Objects[1].Strings['role'] = 'model'));
+      CheckEq('  a PDF', 'application/pdf',
+        A.Objects[0].Arrays['parts'].Objects[1].Objects['inlineData'].Strings['mimeType']);
+      CheckEqInt('  five parts, and no block of ours', 5, A.Objects[1].Arrays['parts'].Count);
+      Whole := '';
+      for I := 0 to 4 do
+        Whole := Whole + A.Objects[1].Arrays['parts'].Objects[I].Get('thoughtSignature', '-') + ' ';
+      CheckEq('  the signatures are where they were', '- QUJD REVG - R0hJ ', Whole);
+      CheckEq('    the last one with no words', '', A.Objects[1].Arrays['parts'].Objects[4].Strings['text']);
+      CheckEqInt('  the answers, with the pictures inside', 2, A.Objects[2].Arrays['parts'].Count);
+      O := A.Objects[2].Arrays['parts'].Objects[0].Objects['functionResponse'];
+      CheckEq('  each with the name of its call', 'read_file', O.Strings['name']);
+      CheckEqInt('  the pictures', 2, O.Arrays['parts'].Count);
+      Check('  each named in the answer', (O.Arrays['parts'].Objects[1].Objects['inlineData'].Strings['displayName'] = 'picture2') and
+        (O.Objects['response'].Arrays['pictures'].Objects[1].Objects['picture'].Strings['$ref'] = 'picture2') and
+        (O.Objects['response'].Arrays['pictures'].Objects[1].Strings['what'] = '(one was not taken)'#10'2.png of look_at_program:') and
+        (O.Objects['response'].Strings['after_them'] = 'the end'));
+      Check('  a call of another service has the mark that Google takes, once',
+        (A.Objects[3].Arrays['parts'].Objects[0].Strings['thoughtSignature'] = 'skip_thought_signature_validator') and
+        (A.Objects[3].Arrays['parts'].Objects[1].Find('thoughtSignature') = nil));
+    finally
+      Own.Free;
+    end;
+
+    Body.Strings['model'] := 'gemini-4-hydrogen';
+    Ans := Sent(skGoogle, GoogleKey, G);
+    CheckEq('a request to it', 'faNone', FailureName(Ans.Failure));
+    Ans.Content.Free;
+    Check('  has the model in its address', Pos('POST /v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse HTTP', S) = 1);
+    Check('  and the key in a header, and only there', (Pos('x-goog-api-key: ' + LowerCase(GoogleKey), LowerCase(S)) > 0) and
+      (Pos(GoogleKey, Copy(S, Pos(GoogleKey, S) + 5, MaxInt)) = 0));
+
+    CheckEq('an answer that was cut', 'max_tokens', Fails(skGoogle,
+      Events(['{"candidates":[{"content":{"parts":[{"text":"x"}]},"finishReason":"MAX_TOKENS"}]}'])));
+    CheckEq('one that was refused', 'refusal', Fails(skGoogle, Events(['{"candidates":[{"finishReason":"SAFETY"}]}'])));
+    CheckEq('  or not even read', 'refusal', Fails(skGoogle, Events(['{"promptFeedback":{"blockReason":"PROHIBITED_CONTENT"}}'])));
+    CheckEq('  or stopped by a rule', 'refusal', Fails(skGoogle, Events(['{"candidates":[{"finishReason":"ESCALATION"}]}'])));
+    CheckEq('an account that is limited is not asked again', 'faDenied', Fails(skGoogle,
+      Events(['{"candidates":[{"finishReason":"PUP_LIMITED_DISABLED"}]}'])));
+    CheckEq('a signature that is missing', 'faThoughts', Fails(skGoogle, Reply(400,
+      '{"error":{"code":400,"message":"Function call is missing a thought_signature in functionCall parts.","status":"INVALID_ARGUMENT"}}')));
+    CheckEq('an answer with only a signature is asked again', 'faBusy', Fails(skGoogle,
+      Events(['{"candidates":[{"content":{"parts":[{"text":"","thoughtSignature":"QUJD"}]},"finishReason":"STOP"}]}'])));
+    CheckEq('numbers that are none are not a fault', 'end_turn', Fails(skGoogle,
+      Events(['{"candidates":[{"content":{"parts":[{"text":"x"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1e300}}'])));
+    CheckEqInt('  nor is a wait', 0, GoogleWait('{"error":{"details":[{"retryDelay":"NaNs"}]}}'));
+    CheckEq('a call written badly is asked again', 'faBusy', Fails(skGoogle,
+      Events(['{"candidates":[{"finishReason":"MALFORMED_FUNCTION_CALL","finishMessage":"bad"}]}'])));
+    CheckEq('  and so is an empty answer', 'faBusy', Fails(skGoogle, Events(['{"candidates":[{"finishReason":"STOP"}]}'])));
+    CheckEq('an error in the middle', 'faBusy', Fails(skGoogle,
+      Events(['{"candidates":[{"content":{"parts":[{"text":"x"}]}}]}', '{"error":{"code":503,"message":"x","status":"UNAVAILABLE"}}'])));
+    CheckEq('one that did not end', 'faNetwork', Fails(skGoogle,
+      Events(['{"candidates":[{"content":{"parts":[{"text":"x"}]}}]}'])));
+    { As the true service answered on 2026-12-30. }
+    CheckEq('a wrong key, which comes as a wrong request', 'faKey', Fails(skGoogle, Reply(400,
+      '{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT",' +
+      '"details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID"}]}}')));
+    CheckEq('a tier that ended', 'faTooMany', Fails(skGoogle, Reply(429,
+      '{"error":{"code":429,"message":"You exceeded your current quota","status":"RESOURCE_EXHAUSTED",' +
+      '"details":[{"@type":"x","retryDelay":"34.2s"}]}}')));
+    CheckEqInt('  how long to wait is in its words', 35, I);
+    Check('  and the person reads them', Pos('current quota', Words) > 0);
+    CheckEq('no credit', 'faCredit', Fails(skGoogle, Reply(402, '{"error":{"code":"payment_required","message":"x"}}')));
+    CheckEq('too long', 'faTooLarge', Fails(skGoogle, Reply(400,
+      '{"error":{"code":400,"message":"The input token count (2000000) exceeds the maximum number of tokens allowed (1048576).","status":"INVALID_ARGUMENT"}}')));
+
+    Group('uaiprotocol: a whole request, and another service in the middle');
+
+    ForceDirectories(Home);
+    Disk := TDisk.Create;
+    WriteWholeFile(Home + 'main.bas', 'println 1'#10);
+    SetLength(Files, 1);
+    Files[0] := Source(Home + 'main.bas', 'println 1'#10);
+    T := TTalker.Create(TAiDraft.Create(@Disk.Text), Files, [
+      Events([Done_('{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"secret"}'),
+        Done_('{"type":"function_call","call_id":"call_1","name":"edit_file","arguments":"{\"path\":\"main.bas\",\"old_text\":\"1\",\"new_text\":\"2\"}"}'),
+        Completed]),
+      Events([Done_('{"type":"message","content":[{"type":"output_text","text":"Done."}]}'), Completed])]);
+    T.With_.Model := ListedModels(skOpenAI)[0];
+    T.With_.Key := OpenAiKey;
+    S := T.Ask('Print 2');
+    Check('OpenAI changes the draft', Pos('step[Changing main.bas]', S) > 0);
+    Check('  and says so', Pos('words[Done.]', S) > 0);
+    CheckEq('  as it was asked', 'println 2'#10, T.Assistant.Draft.Changes[0].New);
+    Check('  the thought went back', Pos('"secret"', T.Service.Request(1)) > 0);
+    Check('  what it cost is known', Abs(T.Assistant.Cost - 2 * ListedCost(skOpenAI, 'gpt-6.2-sol', 300, 600, 100, 50)) < 1e-9);
+
+    { The same model with a key of another account. }
+    T.Again([Reply(400, '{"error":{"code":"invalid_encrypted_content","message":"x"}}'),
+      Events([Done_('{"type":"message","content":[{"type":"output_text","text":"Still here."}]}'), Completed])]);
+    Check('what another account thought is forgotten, and it goes on', Pos('words[Still here.]', T.Ask('Hello?')) > 0);
+    Check('  the second time without it', (Pos('"secret"', T.Service.Request(0)) > 0) and
+      (Pos('"secret"', T.Service.Request(1)) = 0));
+    T.Again([Reply(400, '{"error":{"code":"invalid_prompt","message":"flagged"}}')]);
+    I := T.Messages;
+    T.Ask('Something bad');
+    CheckEqInt('a request that was stopped does not stay', I, T.Messages);
+
+    T.Again([Events(['{"candidates":[{"content":{"parts":[{"functionCall":{"id":"g1","name":"edit_file","args":' +
+        '{"path":"main.bas","old_text":"2","new_text":"3"}},"thoughtSignature":"U0lH"}]},"finishReason":"STOP"}]}']),
+      Events(['{"candidates":[{"content":{"parts":[{"text":"It is 3."}]},"finishReason":"STOP"}]}'])]);
+    T.With_.Model := ListedModels(skGoogle)[0];
+    T.With_.Key := GoogleKey;
+    S := T.Ask('Now 3');
+    Check('Google goes on from there', Pos('words[It is 3.]', S) > 0);
+    CheckEq('  in the same draft', 'println 3'#10, T.Assistant.Draft.Changes[0].New);
+    Check('  and does not see what OpenAI thought', Pos('secret', T.Service.Request(0)) = 0);
+    Check('  its signature went back', Pos('"U0lH"', T.Service.Request(1)) > 0);
+
+    T.Again([Answer([Say('Yes.')])]);
+    T.With_.Model := ClaudeModel(0);
+    T.With_.Key := TestKey;
+    Check('and Anthropic after both', Pos('words[Yes.]', T.Ask('Is it good?')) > 0);
+    S := T.Sent(0).Arrays['messages'].AsJSON;
+    Check('  with no block that it does not know', (Pos('google_', S) = 0) and (Pos('openai_', S) = 0));
+    Check('  and every call of the past', (Pos('"call_1"', S) > 0) and (Pos('"g1"', S) > 0));
+  finally
+    Body.Free;
+    T.Free;
+    Disk.Free;
+    if DirectoryExists(Home) then
+      DeleteDirectory(ExcludeTrailingPathDelimiter(Home), False);
+  end;
+end;
+
 procedure TestAiTalk;
 var
   T, T2: TTalk;

@@ -2577,8 +2577,21 @@ What he noted became instructions to the AI: to round what it shows, and to take
 decimal comma. `tools/proof` has the requests and the program that makes them; it costs money,
 so nothing runs it by itself.
 
-After stage 4: OpenAI and Google with a key of their own. Today their models come by
-OpenRouter. Each of the two speaks its own protocol, so each needs a client of its own.
+**After stage 4: OpenAI and Google with a key of their own, 2026-12-30.** Until then their
+models came only by OpenRouter. Each speaks its own protocol, and `src/ai/uaiprotocol.pas`
+translates: the conversation stays in one format, so a person may change the service in the
+middle of it. OpenAI goes by the Responses API and Google by `generateContent`, both without
+a conversation kept on their side. What each one thinks is private to it, and stands in a
+block of its own that no other service is sent.
+
+Two rounds of a judge found ten defects, and the tests one on Linux and macOS. Those that would
+have cost the person most: the instructions stood where OpenAI does not keep them in its cache,
+and were paid in full at every step; and a key of another account broke a conversation for good.
+
+What was checked: the two translators and whole conversations, against a service of the tests;
+and, on the true services with a key that does not exist, the errors of both and that Google
+knows every field that is sent to it. **What was not: an answer of a real model of either**,
+which needs a key and costs money. `tools/proof` takes the name of the service for that.
 
 ---
 

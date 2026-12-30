@@ -2,7 +2,7 @@ program proof;
 { THE PROOF OF THE ASSISTANT: requests in Portuguese, to the real AI. It costs money, so no
   build and no CI runs it: only a person who says so.
 
-      proof <phosphor> <folder for the results> <requests.json> <US$ ceiling> [id,id]
+      proof <phosphor> <folder for the results> <requests.json> <US$ ceiling> [id,id|all] [service] [model]
 
   It is the assistant of the editor with no window: the same draft, the same copy, the same
   three attempts. The key is the one that the editor keeps in the keyring, and it goes to no
@@ -49,10 +49,38 @@ var
   Src: TStringList;
   Summary: TStringList;
   How: String;
+  Model, M: TModelInfo;
+  All: TModels;
+  K: TServiceKind;
 begin
-  if not ReadSecret(KeyName('Anthropic'), Key) then
+  { As the settings name them: OpenAI gpt-6.2-sol. Without a model, the first of the service. }
+  Model := ClaudeModel(0);
+  if ParamStr(6) <> '' then
   begin
-    WriteLn('no key of the Phosphor IDE in the keyring');
+    Model.Id := '';
+    All := nil;
+    for K in TServiceKind do
+      if SameText(SERVICES[K].Name, ParamStr(6)) then
+        case K of
+          skAnthropic:
+            for I := 0 to High(MODELS) do
+              Insert(ClaudeModel(I), All, I);
+          skDeepSeek: All := DeepSeekModels;
+        else
+          All := ListedModels(K);
+        end;
+    for M in All do
+      if (Model.Id = '') and ((ParamStr(7) = '') or (M.Id = ParamStr(7))) then
+        Model := M;
+    if Model.Id = '' then
+    begin
+      WriteLn('no such service or model here');
+      Halt(2);
+    end;
+  end;
+  if not ReadSecret(KeyName(SERVICES[Model.Service].Name), Key) then
+  begin
+    WriteLn('no key of ', SERVICES[Model.Service].Name, ' of the Phosphor IDE in the keyring');
     Halt(2);
   end;
   Out_ := IncludeTrailingPathDelimiter(ExpandFileName(ParamStr(2)));
@@ -67,7 +95,7 @@ begin
   for I := 0 to List.Count - 1 do
   begin
     R := List.Objects[I];
-    if (ParamStr(5) <> '') and (Pos(',' + R.Strings['id'] + ',', ',' + ParamStr(5) + ',') = 0) then Continue;
+    if (ParamStr(5) <> '') and (ParamStr(5) <> 'all') and (Pos(',' + R.Strings['id'] + ',', ',' + ParamStr(5) + ',') = 0) then Continue;
     if Spent >= Ceiling then
     begin
       WriteLn('CEILING reached: ', Spent:0:2);
@@ -77,7 +105,7 @@ begin
     Files[0] := Default(TAiSource);
     Files[0].Text := R.Get('start', '');
     W := Default(TAiSettings);
-    W.Model := ClaudeModel(0);
+    W.Model := Model;
     W.Key := Key;
     W.Origin := '';
     W.Limit := 3;

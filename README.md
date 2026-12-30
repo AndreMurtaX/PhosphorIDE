@@ -301,7 +301,7 @@ invented.
 ## The assistant
 
 `F2` opens a panel where you say what the program should do, and an AI writes it: with your
-own key of Anthropic, OpenRouter or DeepSeek, or with a model of Ollama in your computer. It
+own key of Anthropic, OpenAI, Google, OpenRouter or DeepSeek, or with a model of Ollama in your computer. It
 checks what it wrote with `phosphor`, runs it in a confined copy, corrects it, and shows the
 differences. Nothing changes in your files before you accept, and one Undo takes back the
 whole set. [`docs/assistant.md`](docs/assistant.md) says what leaves your computer and how

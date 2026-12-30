@@ -55,7 +55,7 @@ resourcestring
   SBigAll = 'What goes with one request may have 22 MB. Take something out.';
   SUnknown = '%s is not a picture (PNG, JPEG, GIF or WebP), a PDF or a text.';
   SNoPictures = '%s does not take pictures. Choose another model, or take the picture out.';
-  SNoDocuments = '%s does not take PDFs. Choose a Claude model, or take the PDF out.';
+  SNoDocuments = '%s does not take PDFs. Choose a model of Anthropic, OpenAI or Google, or take the PDF out.';
 
 function Starts(const ABytes, AWith: String): Boolean;
 begin
@@ -162,7 +162,7 @@ begin
     Inc(All, Length(A.Data));
     if (A.Kind = akPicture) and not AModel.Sees then
       Exit(Format(SNoPictures, [AModel.Name]));
-    if (A.Kind = akDocument) and (AModel.Service <> skAnthropic) then
+    if (A.Kind = akDocument) and not (AModel.Service in [skAnthropic, skOpenAI, skGoogle]) then
       Exit(Format(SNoDocuments, [AModel.Name]));
   end;
   Result := '';
