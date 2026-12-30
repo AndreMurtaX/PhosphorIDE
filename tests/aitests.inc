@@ -505,3 +505,73 @@ begin
     DeleteDirectory(ExcludeTrailingPathDelimiter(Home), False);
   end;
 end;
+
+{ --------------------------------------------------- what the AI is told - }
+
+procedure TestAiGuide;
+var
+  Text, Line, Fence, Bad, Name: String;
+  I, N: Integer;
+  Tier: TPhosphorTier;
+  Words: TPhosphorWordList;
+begin
+  Group('uaiguide: what the assistant is told');
+
+  Text := AiGuide;
+  Check('it is not more than 90 KB, for it goes with every request', Length(Text) < 90000);
+  Check('it has the language, the names and whole programs', (Pos('## Arrays', Text) > 0) and
+    (Pos('edit_text$(', Text) > 0) and (Pos('<example file="cave.bas">', Text) > 0));
+
+  { The style of the owner, in every program it shows. What it SAYS may name the forms in
+    one word, since the language takes them. }
+  Bad := '';
+  Fence := '';
+  for I := 0 to ExamplesEnd - 1 do
+  begin
+    Line := LowerCase(Trim(GuideLines[I]));
+    if Copy(Line, 1, 3) = '```' then
+    begin
+      if Fence = '' then Fence := Line else Fence := '';
+      Continue;
+    end;
+    if (Fence <> '```basic') and (I < NamesEnd) then Continue;
+    if (Pos('rem ', Line) = 1) or (Line = 'rem') or (Line = 'endif') or (Line = 'wend') or
+      (Line = 'endwhile') or (Line = 'endfunction') or (Line = 'endsub') then
+      Bad := Bad + ' ' + Line;
+  end;
+  CheckEq('no program of it has REM, or an end in one word', '', Bad);
+
+  Bad := '';
+  N := 0;
+  for I := 0 to High(GuideLines) do
+    if (Pos('](', GuideLines[I]) > 0) and (Pos('.md', GuideLines[I]) > 0) then Inc(N);
+  CheckEqInt('no link is left', 0, N);
+
+  Group('uailookup: look_up');
+
+  Text := AiLookUp('left$');
+  Check('a function: its arguments', Pos('left$($n)', Text) > 0);
+  Check('  and what its page says', Pos('str: | `left$(', Text) > 0);
+  Check('  and not those of a longer name', Pos('aleft$(', AiLookUp('left$')) = 0);
+  CheckEq('with parentheses and capitals it is the same', Text, AiLookUp(' LEFT$(s$, 3) '));
+  Check('a page', Pos('dict_haskey', AiLookUp('dict')) > 0);
+  Check('a part of the language', Pos('case else', AiLookUp('SELECT CASE')) > 0);
+  Check('a word', Pos('sqlite_open@', AiLookUp('sqlite_op')) > 0);
+  Check('nothing: it says so, and where to look', (Pos('nothing called', AiLookUp('zzqq')) > 0) and
+    (Pos('gui-button;', AiLookUp('zzqq')) > 0));
+  Check('no name: it asks for one', Pos('Say what', AiLookUp('  ')) = 1);
+
+  Bad := '';
+  for Tier := Low(TPhosphorTier) to High(TPhosphorTier) do
+  begin
+    Words := PhosphorBuiltins(Tier);
+    for I := 0 to High(Words) do
+    begin
+      Name := LowerCase(Words[I]);
+      Text := AiLookUp(Name);
+      if (Pos(#10, Text) = Length(Text)) or (Length(Text) > MostLookedUp + 100) then
+        Bad := Bad + ' ' + Name;
+    end;
+  end;
+  CheckEq('every built-in has an answer, and none is too long', '', Bad);
+end;

@@ -164,6 +164,9 @@ elif ! command -v python3 >/dev/null 2>&1; then
 else
     python3 "$root/tools/gen-keywords.py" "$phosphor_repo" --check \
         || fail 'uphosphorlang.pas is stale -- rerun tools/gen-keywords.py.'
+    # What the assistant is told of Phosphor, taken from the pages of that checkout.
+    python3 "$root/tools/gen-guide.py" "$phosphor_repo" --check \
+        || fail 'uaiguide.pas is stale -- rerun tools/gen-guide.py.'
 fi
 
 # The other generated unit; see build.ps1 for why this one needs no repository.

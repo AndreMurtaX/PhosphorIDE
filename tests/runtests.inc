@@ -175,3 +175,42 @@ begin
     Runner.Free;
   end;
 end;
+
+{ EVERY PROGRAM THE ASSISTANT IS SHOWN COMPILES. It learns this language from them, so one
+  that does not is a mistake it repeats in every program it writes. }
+procedure TestGuide;
+var
+  I, N, First: Integer;
+  Text, Name: String;
+  Said: TRunResult;
+
+  procedure Compiles;
+  begin
+    Inc(N);
+    Name := WorkDir + PathDelim + 'guide.bas';
+    WriteWholeFile(Name, Text);
+    Said := Go('guide.bas', ['compile', Name, WorkDir + PathDelim + 'guide.pbc']);
+    CheckEq(Format('the program at line %d of the guide compiles', [First]), '0',
+      IntToStr(Said.ExitCode) + Trim(Copy(Said.StdErr, 1, 200)));
+  end;
+
+begin
+  Group('uaiguide: its programs');
+  N := 0;
+  Text := '';
+  First := -1;
+  for I := 0 to ExamplesEnd - 1 do
+    if (First < 0) and ((GuideLines[I] = '```basic') or (Pos('<example ', GuideLines[I]) = 1)) then
+    begin
+      First := I + 1;
+      Text := '';
+    end
+    else if (First >= 0) and ((GuideLines[I] = '```') or (GuideLines[I] = '</example>')) then
+    begin
+      Compiles;
+      First := -1;
+    end
+    else if First >= 0 then
+      Text := Text + GuideLines[I] + #10;
+  Check('and there were programs', N > 20);
+end;

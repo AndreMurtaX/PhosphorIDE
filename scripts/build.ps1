@@ -169,6 +169,11 @@ if ($PhosphorRepo -eq '' -or -not (Test-Path (Join-Path $PhosphorRepo 'engine\li
         if ($LASTEXITCODE -ne 0) {
             Fail 'uphosphorlang.pas is stale -- rerun tools\gen-keywords.py.'
         }
+        # What the assistant is told of Phosphor, taken from the pages of that checkout.
+        & python (Join-Path $root 'tools\gen-guide.py') $PhosphorRepo --check
+        if ($LASTEXITCODE -ne 0) {
+            Fail 'uaiguide.pas is stale -- rerun tools\gen-guide.py.'
+        }
     }
 }
 
