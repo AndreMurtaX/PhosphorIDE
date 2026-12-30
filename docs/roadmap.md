@@ -2597,17 +2597,18 @@ windows and of the game came from `phosphor look`.
 
 | Request | `gpt-6.2-sol` | `gemini-4-hydrogen` |
 |---|---|---|
-| 01 a table of multiplication | good, US$ 0.10, 20 s | no end in 900 s |
-| 06 contacts in a file | good, US$ 0.12, 46 s | stopped by the quota |
-| 11 a window for the BMI | good, US$ 0.05, 24 s | stopped by the quota |
+| 01 a table of multiplication | good, US$ 0.10, 20 s | good, US$ 0.06, 24 s |
+| 06 contacts in a file | good, US$ 0.12, 46 s | good, US$ 0.11, 31 s |
+| 11 a window for the BMI | good, US$ 0.05, 24 s | good, US$ 0.14, 42 s |
 | 14 a drawing of a house | good, US$ 0.08, 47 s | good, 381 s |
-| 16 the snake | good, US$ 0.09, 40 s | stopped by the quota |
+| 16 the snake | good, US$ 0.09, 40 s | good, US$ 0.15, 39 s |
 
-So OpenAI is proven on five requests and **Google on one**. The 900 seconds were the effort
-`high`, and Google is asked for `medium` since then. The quota is of a key without
-billing: twenty requests a day for that model, which is two or three programs. The editor
-now says that the day is spent, where it used to say to try again in a minute. What is
-left is the other four on Google, with billing or on other days.
+So **both are proven on the five requests**. Google needed two rounds. In the first, with a
+key without billing, only the house was finished, in 381 s: the table did not end in 900 s
+with the effort `high`, and Google is asked for `medium` since then; the other three were
+stopped by the free quota, twenty requests a day for that model, which is two or three
+programs. The editor now says that the day is spent, where it used to say to try again in
+a minute. The second round, with billing on, made the other four for US$ 0.46.
 
 **The look of the program, 2026-12-30.** An icon of its own; light, dark, or as the system,
 for every window; and a changed line stops being yellow in the gutter once it is saved. The
