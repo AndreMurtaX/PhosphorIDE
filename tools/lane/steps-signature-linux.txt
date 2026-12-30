@@ -24,7 +24,7 @@ shot 112-second-argument
 popshot 112b-the-hint-itself
 # THE MARK MOVED WITH THE COMMA. Same rows, one argument along: the kinds are
 # unchanged and only the brackets travelled, which is the whole of what
-# AArgIndex is for (uphosphorcomplete.pas:137-140). A hint that appeared once
+# AArgIndex is for (uphosphorcomplete.pas:154-157). A hint that appeared once
 # and then froze -- the FSigShown debounce refusing to re-activate, or
 # EditorStatusChange no longer calling RefreshSignatureHint -- passes the line
 # above and fails this one.
@@ -37,7 +37,7 @@ shot 113-third-argument
 # can: `$n` has no third argument to mark, so it renders unmarked and ends at
 # `number)`, while `$nn` ends at `[number])`. Neither string contains the other.
 # And the arity that no longer matches what is being typed is still LISTED,
-# unmarked rather than hidden, which is the rule uphosphorcomplete.pas:138-140
+# unmarked rather than hidden, which is the rule uphosphorcomplete.pas:155-157
 # states and which nothing has ever checked: "saying so by marking nothing is
 # quieter than hiding the row".
 type )
@@ -62,7 +62,7 @@ wait 900
 shot 115-nothing-known
 
 # THE HINT ITSELF CANNOT BE READ ON THIS PLATFORM, and that is measured rather
-# than assumed. FSigHint is a THintWindow (src/umainform.pas:429); gail does not
+# than assumed. FSigHint is a THintWindow (src/umainform.pas:438); gail does not
 # describe it. Measured 2026-09-18 by typing `s = mid$(` into this very fixture
 # and dumping every SHOWING control: no tool tip, no label, and nothing anywhere
 # carrying `mid$`, `string` or `number`. All four needles this case was given

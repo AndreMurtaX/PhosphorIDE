@@ -1,0 +1,76 @@
+# A PROGRAM OF TWO FILES: what `include` changed, driven rather than read.
+#
+# F12 on the include opens the library; a breakpoint set there stops the program
+# there; the run-time error on line 13 of the library is blamed on the library.
+# Until 2026-12-30 all three did nothing, and nothing was red.
+raise
+key ctrl+g
+wait 700
+key ctrl+a
+type 2
+key Return
+wait 500
+key End
+key Left
+key Left
+wait 300
+key F12
+wait 900
+shot 01-library-opened
+text shapes.bas
+key ctrl+g
+wait 700
+key ctrl+a
+type 8
+key Return
+wait 500
+key F5
+wait 500
+shot 02-breakpoint-in-library
+tab program.bas
+wait 500
+key ctrl+g
+wait 700
+key ctrl+a
+type 6
+key Return
+wait 400
+key End
+key Left
+wait 900
+shot 03-signature-over-two-lines
+key ctrl+End
+key Return
+wait 300
+type z = e@.
+wait 300
+key ctrl+space
+wait 900
+shot 04-fields
+key Escape
+wait 300
+key shift+Home
+key BackSpace
+wait 300
+type ar
+key ctrl+space
+wait 900
+shot 05-names
+key Escape
+wait 300
+key shift+Home
+key BackSpace
+key BackSpace
+wait 300
+key shift+F9
+wait 5000
+tab Output
+text > stopped at line 8 of shapes.bas
+text Call Stack (2)
+shot 06-stopped-in-library
+key F6
+wait 3000
+tab Output
+say Output
+text division by zero
+shot 07-error-in-library

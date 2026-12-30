@@ -104,7 +104,16 @@ type
       frame 0 in quick succession could not tell the replies apart. }
     FPendingArg: array of Integer;
     FProgramPath: String;
-    FWantItems: TBreakpointItems;
+    { The files that have a set of breakpoints: the program first, then the files it
+      includes. The host keeps one set per file, and its answer does not repeat which
+      one it is about, so the request carries the index here. }
+    FSets: array of record
+      Path: String;
+      Items: TBreakpointItems;
+    end;
+    { Sets sent before the launch and not answered. The program starts when there
+      are none left, or it could run past a line whose breakpoint was on its way. }
+    FSetsAwaited: Integer;
     FWantEntry: Boolean;
     FOnEvaluate: TDebugEvaluateEvent;
     FHandshakeDone: Boolean;
@@ -134,6 +143,10 @@ type
     procedure Desync(const AWhy: String);
     procedure Note(const AText: String);
     procedure SendSetBreakpoints;
+    function SendSet(AIndex: Integer): Boolean;
+    procedure KeepSet(const APath: String; const AItems: TBreakpointItems;
+      out AIndex: Integer);
+    procedure LaunchWhenReady;
     procedure CloseTransport;
   public
     constructor Create(AOwner: TComponent); override;
@@ -148,6 +161,11 @@ type
       CALLER spawns the process; this never does. }
     function BeginListen(const AProgramPath: String; const AItems: TBreakpointItems;
       AStopAtEntry: Boolean): Word;
+
+    { The breakpoints of a file the program includes, APath as the host will know it.
+      Between BeginListen and the first Poll: they go with the program's own, before
+      it starts. }
+    procedure AlsoStopIn(const APath: String; const AItems: TBreakpointItems);
 
     { The caller could not start the child after all. }
     procedure AbandonListen(const AWhy: String);
@@ -443,8 +461,9 @@ begin
   CloseTransport;
 
   FProgramPath := AProgramPath;
-  SetLength(FWantItems, Length(AItems));
-  for i := 0 to High(AItems) do FWantItems[i] := AItems[i];
+  SetLength(FSets, 0);
+  FSetsAwaited := 0;
+  KeepSet(AProgramPath, AItems, i);
   FWantEntry := AStopAtEntry;
   FHandshakeDone := False;
   FCurrentPath := '';
@@ -465,6 +484,31 @@ begin
     Exit;
   end;
   SetState(dsStarting);
+end;
+
+procedure TDebugSession.KeepSet(const APath: String; const AItems: TBreakpointItems;
+  out AIndex: Integer);
+var
+  i: Integer;
+begin
+  AIndex := High(FSets);
+  while (AIndex >= 0) and (CompareFilenames(FSets[AIndex].Path, APath) <> 0) do
+    Dec(AIndex);
+  if AIndex < 0 then
+  begin
+    AIndex := Length(FSets);
+    SetLength(FSets, AIndex + 1);
+    FSets[AIndex].Path := APath;
+  end;
+  SetLength(FSets[AIndex].Items, Length(AItems));
+  for i := 0 to High(AItems) do FSets[AIndex].Items[i] := AItems[i];
+end;
+
+procedure TDebugSession.AlsoStopIn(const APath: String; const AItems: TBreakpointItems);
+var
+  i: Integer;
+begin
+  if (FState = dsStarting) and not FHandshakeDone then KeepSet(APath, AItems, i);
 end;
 
 procedure TDebugSession.AbandonListen(const AWhy: String);
@@ -490,14 +534,32 @@ begin
   SendRaw(EncodeInitialize(NextSeq(pcInitialize), 'PhosphorIDE'));
 end;
 
-procedure TDebugSession.SendSetBreakpoints;
+function TDebugSession.SendSet(AIndex: Integer): Boolean;
 begin
   { GATED ON THE HANDSHAKE, here and at the other caller. A host that answers
     conditionalBreakpoints:false and is sent one anyway installs the line and
     fires on every hit, the condition silently ignored -- which is worse than
     not offering conditions at all, because the mark looks like it took. }
-  SendRaw(EncodeSetBreakpoints(NextSeq(pcSetBreakpoints), FProgramPath,
-                               FWantItems, FCapabilities.ConditionalBreakpoints));
+  Result := SendRaw(EncodeSetBreakpoints(NextSeq(pcSetBreakpoints, AIndex),
+    FSets[AIndex].Path, FSets[AIndex].Items, FCapabilities.ConditionalBreakpoints));
+end;
+
+procedure TDebugSession.SendSetBreakpoints;
+var
+  i: Integer;
+begin
+  { Counted before any is sent: an answer cannot arrive in between today, and that
+    is not a thing to rest on. }
+  FSetsAwaited := Length(FSets);
+  for i := 0 to High(FSets) do SendSet(i);
+end;
+
+procedure TDebugSession.LaunchWhenReady;
+begin
+  if FState <> dsStarting then Exit;
+  Dec(FSetsAwaited);
+  if FSetsAwaited > 0 then Exit;
+  SendRaw(EncodeLaunch(NextSeq(pcLaunch), FProgramPath, FWantEntry));
 end;
 
 procedure TDebugSession.HandleDisconnect(Sender: TObject);
@@ -583,6 +645,8 @@ begin
   begin
     Note(Format('%s was refused: %s',
                 [PdbpCommandName(cmd), AMsg.ErrorText]));
+    { A set refused is a set answered: the program still starts, without it. }
+    if cmd = pcSetBreakpoints then LaunchWhenReady();
     Exit;
   end;
 
@@ -614,12 +678,9 @@ begin
           to this reply and nowhere else: a condition that is not an expression
           is decidable the moment it is sent, and the editor can then put the
           message beside the line while the person is still looking at it. }
-        if Assigned(FOnLinesInstalled) then
-          FOnLinesInstalled(Self, FProgramPath, AMsg.Lines, AMsg.Rejected);
-        if not FWantEntry and (FState = dsStarting) then
-          SendRaw(EncodeLaunch(NextSeq(pcLaunch), FProgramPath, False))
-        else if FState = dsStarting then
-          SendRaw(EncodeLaunch(NextSeq(pcLaunch), FProgramPath, True));
+        if Assigned(FOnLinesInstalled) and (arg <= High(FSets)) then
+          FOnLinesInstalled(Self, FSets[arg].Path, AMsg.Lines, AMsg.Rejected);
+        LaunchWhenReady();
       end;
 
     pcLaunch:
@@ -774,11 +835,8 @@ begin
     Note('breakpoints can only be sent to a running debug session');
     Exit;
   end;
-  SetLength(FWantItems, Length(AItems));
-  for i := 0 to High(AItems) do FWantItems[i] := AItems[i];
-  FProgramPath := APath;
-  Result := SendRaw(EncodeSetBreakpoints(NextSeq(pcSetBreakpoints), APath,
-                                         AItems, FCapabilities.ConditionalBreakpoints));
+  KeepSet(APath, AItems, i);
+  Result := SendSet(i);
 end;
 
 function TDebugSession.RequestEvaluate(AId, AFrame: Integer;

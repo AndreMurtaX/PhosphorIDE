@@ -15,7 +15,7 @@ the transport comes before the panes that talk over it, and the change to the ge
 tables comes before the two features that read the new columns. Second, the debugger's
 Phosphor half has a lead time this repository cannot compress -- a change there has to
 land, be released, and then be discovered by the `--help` probe in
-`src/core/udebugsession.pas:142` -- so items 3 to 6 are the ones to start first and items
+`src/core/udebugsession.pas:155` -- so items 3 to 6 are the ones to start first and items
 11 to 17 are what an agent picks up while they are out of reach. The two groups interleave
 in wall-clock time. They do not interleave in dependency.
 
@@ -260,7 +260,7 @@ The first three are item 30. The last two are corrected where they were written.
 **AND ONE THING IT GOT WRONG WAS MINE.** The first run was red on `pmkPackedError`, because
 this program asserted that a pathless diagnostic is not jumpable. It is:
 `HasSourceLocation` is `(Kind in [pmkSourceError, pmkPackedError]) and (Line > 0)`
-(`uphosphormsg.pas:427-430`), because the editor supplies the path itself -- it knows which
+(`uphosphormsg.pas:448-451`), because the editor supplies the path itself -- it knows which
 file it packed. Asserting False would have pinned a defect that does not exist.
 
 **A MESSAGE THIS REPOSITORY COPIED IS HARD; A MESSAGE IT OBSERVES IS SOFT.** Three strings
@@ -322,7 +322,7 @@ engine's authors that a message they improved broke a consumer.
 
 Items 3 to 6 are work in `C:/Dev/Phosphor`, not here. They are on this roadmap because
 without them items 7 to 10 cannot start, and because the editor already says so out loud to
-the user: `src/core/udebugsession.pas:111-121` explains the gap in the Debug menu, and
+the user: `src/core/udebugsession.pas:120-130` explains the gap in the Debug menu, and
 `docs/debug-protocol.md` specifies the protocol that closes it.
 
 **`docs/phosphor-engine-work-order.md` is the version of this to hand to an agent working
@@ -485,7 +485,7 @@ shape.
 
 **DONE 2026-09-16**, driven against the real host on BOTH platforms (Windows 11, and gtk2 on Ubuntu under a real Xwayland session) and recorded in `docs/debugger-lane.md` — including what the first cut got wrong. The tooling that does the driving is `tools/lane/`.
 
-**What.** The piece `src/core/udebugsession.pas:211` names as "the next piece of work":
+**What.** The piece `src/core/udebugsession.pas:229` names as "the next piece of work":
 connect to the socket a `phosphor debug` child is listening on, send the frame
 `EncodeInitialize` already builds, and keep the capabilities the response carries.
 
@@ -514,7 +514,7 @@ Two things must be right or the session will fail in ways that look like host bu
 - `TDebugSession.Available` becomes `True` only after a handshake completes, and
   `Capabilities` reflects what the response carried. Today `Probe` deliberately reports
   unavailable even for a host that advertises the subcommand
-  (`src/core/udebugsession.pas:206-212`); that stub is what this item replaces, and the
+  (`src/core/udebugsession.pas:224-230`); that stub is what this item replaces, and the
   sentence it prints must be replaced, not left to become false.
 - A protocol mismatch disconnects with a message naming both versions.
 - Killing the child mid-session leaves the editor in `dsIdle` with the menu re-enabled, and
@@ -534,10 +534,10 @@ Two things must be right or the session will fail in ways that look like host bu
 **What.** Drive `TDebugState` (`src/core/udebugsession.pas:52-59`) from the inbound events;
 wire the six actions that already exist and are greyed out -- `ActDebugStart`, `ActStepOver`,
 `ActStepInto`, `ActStepOut`, `ActContinue`, `ActDebugStop`, all handled in
-`RefreshDebugActions` at `src/umainform.pas:1146`; send the breakpoint set on launch and on
+`RefreshDebugActions` at `src/umainform.pas:1160`; send the breakpoint set on launch and on
 every change; and paint the line execution is stopped on.
 
-**The marker is nearly free.** `EditorSpecialLineMarkup` (`src/umainform.pas:1242`) already
+**The marker is nearly free.** `EditorSpecialLineMarkup` (`src/umainform.pas:1256`) already
 colours breakpoint lines by looking a number up in a short sorted array, and the same handler
 answers for the stopped line. The precedence matters: a line that is both a breakpoint and
 the stopped line must read as **stopped**, or the user cannot see where they are. Keep the
@@ -563,7 +563,7 @@ says so -- not a request the other end will refuse. That is the entire reason
 - The greyed-out state is driven by `Capabilities`, not by a constant.
 - Stop terminates: `disconnect` with `terminate: true`, the child is gone, the marker is
   cleared, the editor is in `dsIdle`.
-- **The honest path survives the happy one.** `ActDebugWhy` (`src/umainform.pas:3319`) still
+- **The honest path survives the happy one.** `ActDebugWhy` (`src/umainform.pas:3439`) still
   shows a correct sentence against a host with no debug subcommand.
 - Inserting a line above a breakpoint while stopped re-sends the set, and the host stops on
   the statement the user chose rather than the one below it.
@@ -630,7 +630,7 @@ other repository any more. Two things found on 2026-09-16 belong with it:
 carries `Index`, `Name` (the function's name, or `(main)`), `Path` and `Line`
 (`src/core/udebugproto.pas:98-104`, parsed at `:354-377`).
 
-Double-click jumps through `GotoSource` (`src/umainform.pas:1052`) rather than a second
+Double-click jumps through `GotoSource` (`src/umainform.pas:1066`) rather than a second
 navigator, because that is the one place that clamps a line past the end of a file -- and a
 line number may in principle exceed the file's line count -- though the example this
 sentence used to give, an unterminated block in a three-line file reporting line 4,
@@ -689,7 +689,7 @@ Three things must be right:
   are one word; the insertion should follow what the user typed rather than forcing lower
   case on their file.
 
-**What it must not do.** Infer anything from a colour. `src/core/usynphosphor.pas:24-31`
+**What it must not do.** Infer anything from a colour. `src/core/usynphosphor.pas:26-33`
 records that the highlighter colours keywords by word and not by position, deliberately and
 wrongly -- `next = 5` is a legal assignment in Phosphor -- and states that "nothing
 downstream (folding, indentation) may be built on the assumption that a coloured keyword IS
@@ -702,7 +702,7 @@ a keyword". Completion is downstream.
 - A tier filter is honoured and the tier is visible per row.
 - Completion does not fire inside a string literal or a comment. Both are decidable from the
   current line alone, which is exactly what `usynphosphor` guarantees by having no range
-  state (`src/core/usynphosphor.pas:5-12`).
+  state (it was so until 2026-12-28).
 - `tests/phosphoridetest.lpr` gains headless checks for the prefix rule: `lef` yields
   `left$`; `x$` is a complete identifier; a `'` comment yields no candidates.
 
@@ -745,7 +745,7 @@ Three answers the item asked for, and one it did not:
 **The material already exists and is currently thrown away.** Phosphor registers as
 `Reg.Add('name:sig', @fn)`, where the codes are `n` numeric, `%` an exact `int%` that does
 not widen, `$` string, `@` handle, `?` bool, repeated per argument, and a zero-argument
-function is `'name:'`. `tools/gen-keywords.py:46` matches the whole literal and keeps only
+function is `'name:'`. `tools/gen-keywords.py` matched the whole literal and kept only
 the part before the colon. Keeping the codes is a change to one regex group and one emitted
 array -- and it keeps the fact in the generated file, where it belongs, rather than in the
 editor where it would go stale.
@@ -774,7 +774,7 @@ signature is a red build here rather than silence.
 - Typing `mid$(` shows every arity; the popup dismisses on the closing parenthesis and never
   appears inside a string.
 - The four compiler special forms that are in no registry -- `eof`, `input$`, `loc`, `lof`
-  (`tools/gen-keywords.py:135`) -- either carry a signature the generator marks as
+  (`tools/gen-keywords.py:139`) -- either carry a signature the generator marks as
   hand-written, or carry none. They must not silently look like registry facts.
 
 **Touches.** `tools/gen-keywords.py`, `src/core/uphosphorlang.pas` (regenerated, never
@@ -869,10 +869,10 @@ a different pane on the second run.
 with double-click to jump.
 
 **Why.** Find, Find Next and Replace are all scoped to the active buffer
-(`src/umainform.pas:647-703`). A program that spans files, or a search of the Phosphor
+(`src/umainform.pas:661-717`). A program that spans files, or a search of the Phosphor
 examples, has no answer today short of leaving the editor.
 
-**The jump is already built.** `ListProblemsDblClick` (`src/umainform.pas:1034`) resolves a
+**The jump is already built.** `ListProblemsDblClick` (`src/umainform.pas:1048`) resolves a
 path and calls `GotoSource` (`:1047`). Reuse `GotoSource`; do not write a second navigator.
 
 **Do not walk a tree on the main thread.** The one rule `umainform` exists to keep is that
@@ -967,7 +967,7 @@ jumping to its definition.
 **What makes it tractable, and what makes it a trap.** `function` and `endfunction` are
 keywords by **position**, not by lexing: Phosphor's lexer has no keyword table at all, and
 every keyword reaches the parser as an ordinary identifier, `rem` and `mod` apart
-(`src/core/usynphosphor.pas:24-31`, citing `engine/PhosphorLexer.pas#TLexer.Tokenize`). A scanner
+(`src/core/usynphosphor.pas:26-33`, citing `engine/PhosphorLexer.pas#TLexer.Tokenize`). A scanner
 that treats the first word of a line as structural is therefore right for every ordinary
 program and wrong for a legal one.
 
@@ -982,7 +982,7 @@ typing into it; and it must not rebuild on every keystroke -- coalesce on a time
 **Done when.** A file with ten functions shows ten entries in source order; clicking one
 moves the caret; F12 on a call defined in the same file jumps to it, and on a name it cannot
 find writes to the status bar rather than opening a dialog; F12 on a built-in offers the
-function-reference link instead (`UrlFunctionReference`, `src/umainform.pas:275`); and the
+function-reference link instead (`UrlFunctionReference`, `src/umainform.pas:276`); and the
 scanner is checked headless against a file containing the word `function` inside a string
 literal and inside a `'` comment, neither of which may produce an entry.
 
@@ -1080,7 +1080,7 @@ name; the gtk2 script cannot read text back -- that VM has no text reader, only 
 **What.** A pane that runs `phosphor` with no arguments and feeds it a line at a time. A bare
 `phosphor` is a REPL whose variables and functions persist across lines, which is the one
 thing Run cannot offer: Run hands the host a **file**
-(`EnsureSavedForRun`, `src/umainform.pas:1146`) and every run starts from nothing.
+(`EnsureSavedForRun`, `src/umainform.pas:1160`) and every run starts from nothing.
 
 **Most of it exists.** `TPhosphorRunner` already spawns, reads both pipes on their own
 threads, and writes to the child's stdin (`SendInput`, `src/core/uphosphorrun.pas:773`); the
@@ -1095,7 +1095,7 @@ line -- as `pmkReplError`, and correctly refuses to treat it as a jump target.
   runner already handles that case: `DrainTimer` counts drains in which a stream produced
   nothing and `FlushPrompt` emits the unterminated tail after two of them
   (`src/core/uphosphorrun.pas:667-681`), marked `ACompleteLine=False`; `RunnerOutput`
-  (`src/umainform.pas:1350`) already appends such a fragment to the pane and already
+  (`src/umainform.pas:1364`) already appends such a fragment to the pane and already
   refuses to hand it to `uphosphormsg`, because a parser fed half of
   `phosphor: x.bas:2: unexpected token` finds no error at all. So the prompt will arrive,
   about 80 ms late, which is invisible. What is untested is the whole path: no check and
@@ -1105,7 +1105,7 @@ line -- as `pmkReplError`, and correctly refuses to treat it as a jump target.
   executable. That is a recorded trap in the Phosphor repository, and it weighs more here
   because the editor starts the process on the user's behalf. The pane must `CloseInput` and
   then terminate the child when the pane closes, when the editor closes, and when the host
-  path changes -- and `FormCloseQuery` (`src/umainform.pas:698`) must count a REPL child the
+  path changes -- and `FormCloseQuery` (`src/umainform.pas:712`) must count a REPL child the
   way it already counts a run.
 
   **AND `CloseInput` DID NOT CLOSE ANYTHING.** Found on 2026-09-16 while reading for this
@@ -1227,12 +1227,12 @@ already written down in `docs/architecture.md` and in the highlighter's own head
   lexical error `unterminated string` (`engine/PhosphorLexer.pas#TLexer.Tokenize`) -- so every line
   can be coloured by looking at that line alone, `GetRange`/`SetRange` stay the base class's
   no-ops, and editing line 10 never repaints line 400
-  (`src/core/usynphosphor.pas:5-12`). SynEdit's fold support lives in a different base class
+  (it was so until 2026-12-28). SynEdit's fold support lives in a different base class
   that keeps per-line fold state. Adopting it reintroduces exactly the cross-line dependency
   this highlighter was designed to avoid, and the repaint behaviour of a large file changes
   with it.
 - **It rests on the assumption the highlighter refuses to make.** Fold ranges are computed
-  from keywords, and `src/core/usynphosphor.pas:24-31` says in as many words that nothing
+  from keywords, and `src/core/usynphosphor.pas:26-33` says in as many words that nothing
   downstream may assume a coloured keyword is a keyword, because Phosphor decides keywords
   by position and `next = 5` is a legal assignment. A fold engine built on the colouring
   will mis-fold a legal program, and the failure mode is **text hidden from the user**,
@@ -1852,7 +1852,7 @@ what the LAST run said, it is cleared when the next run starts, and a line that 
 been edited loses its mark rather than keeping a claim about text that has changed.
 
 Note that the existing clear is not a model to copy: `StartHost` empties the Problems pane
-only when the `Clear output on run` preference is on (`src/umainform.pas:1324-1328`), and a
+only when the `Clear output on run` preference is on (`src/umainform.pas:1338-1342`), and a
 mark in the TEXT that outlived the run that produced it would be a lie whatever that
 preference says. This one clears unconditionally.
 
@@ -2261,7 +2261,7 @@ Six is what the code did. `usynphosphor` asked operator, literal and keyword, an
 `PhosphorBuiltinTier` LOOPED over all three built-in tiers -- `uphosphorlang.pas` at
 `9c95592^`, lines 839-851 -- so a word in none of them, which is most words a person
 types, paid six `Find` calls and not five. The **What** section below says six twice, and
-`uphosphorlang.pas:1376` says six: the three places that said five were all written after
+`uphosphorlang.pas:1524` says six: the three places that said five were all written after
 the measurement, from memory, on the same day, and the correct copies were the older ones.
 The subject line of `9c95592` still says five and cannot be changed; this is the correction
 a reader will find.
@@ -2572,4 +2572,4 @@ harder.
 
 **A copy of the language reference in this repository.** Help points at the Phosphor
 repository's documents on purpose: "a copy of a reference for a language that is still
-moving is a copy that lies" (`src/umainform.pas:271-275`).
+moving is a copy that lies" (`src/umainform.pas:272-276`).

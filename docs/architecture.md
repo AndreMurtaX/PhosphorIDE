@@ -417,11 +417,10 @@ start failure: that is an exit code, and it arrives through `OnFinished`.
 
 ## 4. The highlighter
 
-`TSynPhosphorSyn` is a `TSynCustomFoldHighlighter` that carries **no LEXICAL
-range state**, which is unusual enough to explain -- and the distinction between
-the two halves of that sentence is the whole of roadmap item 17.
+`TSynPhosphorSyn` is a `TSynCustomFoldHighlighter` that carries **very little from one
+line to the next**, which is unusual enough to explain.
 
-### Why no lexical range state is needed
+### What crosses a line, and what does not
 
 A SynEdit highlighter normally has to carry state from line to line, because a
 block comment or a multi-line string opened on line 10 changes how line 400 is
@@ -436,12 +435,15 @@ Phosphor has neither construct:
 - A string literal that reaches a newline is not a continuation. It is the hard
   lexical error `unterminated string` (`engine/PhosphorLexer.pas#TLexer.Tokenize`).
 
-So every line can be coloured by looking at that line alone, and there is no
-lexical state to get wrong.
+So strings, comments and numbers are coloured by looking at one line alone. Since
+2026-12-28 two other things do cross: a bracket left open, because a call or a header
+may go on inside it, and a `type`, whose lines are fields and not statements. They are
+`TWalkState` in `uphosphorfold`, a few bits that travel in the range of the highlighter,
+and every scanner of several lines passes the same record on.
 
 ### What folding cost, and what it did not
 
-Until 2026-09-16 the sentence above ended "`GetRange` and `SetRange` stay the base
+Until 2026-09-16 there was no range at all: "`GetRange` and `SetRange` stay the base
 class's no-ops, editing line 10 never repaints line 400". Folding is not reachable
 without the other base class -- `TSynEditFoldedView` refuses a highlighter that is
 not a `TSynCustomFoldHighlighter` (`syneditfoldedview.pp:3570-3576`), and there is
@@ -564,8 +566,8 @@ have both repositories. **A Phosphor release that adds a built-in shows up here
 as a red build.** That is the point: silence would mean the editor had quietly
 stopped knowing the language.
 
-The counts are asserted rather than assumed -- 547 engine names, 182 package, 439
-GUI as of Phosphor 0.1.0 -- and if a release moves any of them the script refuses to generate and says
+The counts are asserted rather than assumed -- 572 engine names, 308 package, 460
+GUI as of Phosphor main, 2026-12-30 -- and if a release moves any of them the script refuses to generate and says
 so:
 
 ```
@@ -577,9 +579,9 @@ script, and say so in the commit message.
 Refusing is the right failure. A generator that happily writes whatever it found
 turns "Phosphor changed under us" into a diff nobody reads.
 
-The unit's public counts are `PhosphorKeywordCount = 53`,
-`PhosphorBuiltinCoreCount = 551`, `PhosphorBuiltinPackageCount = 182`,
-`PhosphorBuiltinGuiCount = 439`. Core is 551 rather than 547 because four names
+The unit's public counts are `PhosphorKeywordCount = 60`,
+`PhosphorBuiltinCoreCount = 576`, `PhosphorBuiltinPackageCount = 308`,
+`PhosphorBuiltinGuiCount = 460`. Core is 576 rather than 572 because four names
 are not in any registry at all: `eof`, `input$`, `loc` and `lof` are special
 forms the compiler handles directly, and a user function may not shadow them
 (`engine/PhosphorCompiler.pas#TPhosphorCompiler.ParseFunction`,

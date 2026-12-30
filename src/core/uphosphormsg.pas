@@ -62,10 +62,12 @@ unit uphosphormsg;
      called `unhandled cases` -- both measured out of the real binary -- while still
      never reaching the three refusals that lead with the echoed path.
 
-     WHAT IT RESTS ON, so that whoever breaks it knows where to come: no Phosphor
+     THE DAY THIS PARAGRAPH WARNED OF CAME ON 2026-12-28. It said that no
      diagnostic names a file other than the one on the command line, because the
-     language has no include and no import. The day that changes, a real location
-     becomes a refusal and the jump disappears with no symptom at all.
+     language had no include; it has one, and an error in an included file names
+     that file. The rule did not change: the caller also passes the paths the host
+     will use for the files the program includes (uphosphorprogram's Shown), and a
+     location is still one of the paths that were expected, never a guess.
 
   There is never a column: the compiler and the lexer track ErrorLine and nothing
   else. A line number MAY IN PRINCIPLE exceed the file's line count, so a caller
@@ -155,6 +157,10 @@ const
   a path from the English in front of one. Pass the path whenever you have it. }
 function ParsePhosphorMessage(const ALine: String; out AMsg: TPhosphorMessage;
   const AExpectPath: String = ''): Boolean;
+
+{ The same for a program of several files. AIncluded is how the host spells each. }
+function ParsePhosphorMessage(const ALine: String; out AMsg: TPhosphorMessage;
+  const AExpectPath: String; const AIncluded: array of String): Boolean;
 
 { True when the kind names a place in a source file that an editor can jump to. }
 function HasSourceLocation(const AMsg: TPhosphorMessage): Boolean;
@@ -265,7 +271,30 @@ end;
 
 function ParsePhosphorMessage(const ALine: String; out AMsg: TPhosphorMessage;
   const AExpectPath: String): Boolean;
+begin
+  Result := ParsePhosphorMessage(ALine, AMsg, AExpectPath, []);
+end;
+
+function ParsePhosphorMessage(const ALine: String; out AMsg: TPhosphorMessage;
+  const AExpectPath: String; const AIncluded: array of String): Boolean;
+
+  { Rest opens with APath and a separator follows it. }
+  function LocatedIn(const ARest, APath: String; var AMsg: TPhosphorMessage): Boolean;
+  var
+    Line, After: Integer;
+  begin
+    Result := (APath <> '') and (Copy(ARest, 1, Length(APath)) = APath) and
+      SeparatorAt(ARest, Length(APath) + 1, Line, After);
+    if not Result then
+      Exit;
+    AMsg.Kind := pmkSourceError;
+    AMsg.Path := APath;
+    AMsg.Line := Line;
+    AMsg.Text := Trim(Copy(ARest, After, MaxInt));
+  end;
+
 var
+  I: Integer;
   Rest, Head: String;
   Sep, Line, After, Code: Integer;
   FromDebug: Boolean;
@@ -369,23 +398,15 @@ begin
     sites that lead with English, and could never reach the three that lead with
     the echoed path.
 
-    A MISMATCH IS A REFUSAL, AND THAT RESTS ON ONE FACT ABOUT THE OTHER
-    REPOSITORY: no diagnostic names a file other than the one on the command
-    line, because the language has no include and no import. The day Phosphor
-    grows one, this demotes a real location to a refusal and the jump goes
-    silently -- the same shape as breakpoints that quietly did not move. Whoever
-    adds it has to come back here. }
+    A MISMATCH IS A REFUSAL. A program may name files of its own since 2026-12-28,
+    and the caller passes those too: see point 4 of the header. }
   if AExpectPath <> '' then
   begin
-    if (Copy(Rest, 1, Length(AExpectPath)) = AExpectPath) and
-       SeparatorAt(Rest, Length(AExpectPath) + 1, Line, After) then
-    begin
-      AMsg.Kind := pmkSourceError;
-      AMsg.Path := AExpectPath;
-      AMsg.Line := Line;
-      AMsg.Text := Trim(Copy(Rest, After, MaxInt));
+    if LocatedIn(Rest, AExpectPath, AMsg) then
       Exit(True);
-    end;
+    for I := 0 to High(AIncluded) do
+      if LocatedIn(Rest, AIncluded[I], AMsg) then
+        Exit(True);
     AMsg.Kind := pmkHostError;
     AMsg.Text := Rest;
     Exit(True);

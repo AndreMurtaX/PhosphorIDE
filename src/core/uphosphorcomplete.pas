@@ -18,8 +18,13 @@ unit uphosphorcomplete;
   from the current line alone. That is not a simplification, it is a property of
   the language: `'` and `rem` run to end of line, nothing else starts a comment,
   and a string that reaches a newline is the hard error `unterminated string`
-  rather than a continuation (engine/PhosphorLexer.pas#TLexer.Tokenize). It is
-  the same property that lets usynphosphor have no range state at all.
+  rather than a continuation (engine/PhosphorLexer.pas#TLexer.Tokenize). A CALL is
+  another matter: it may be written over several lines, and the caller joins them
+  first (uphosphorfold.LogicalLine).
+
+  THE PROGRAM'S OWN NAMES COME FROM THE CALLER, who has the outline of every file.
+  They win over a built-in of the same name, as they do when the program runs, and
+  they keep the spelling they were declared with.
 
   NOTHING HERE IS INFERRED FROM A COLOUR. usynphosphor:24-31 records that the
   highlighter colours keywords by WORD and not by position, deliberately and
@@ -50,6 +55,8 @@ type
     the same word, which one wins. The order matches usynphosphor.ScanIdentifier
     exactly, so the badge in the popup and the colour in the text agree. }
   TCompletionKind = (
+    ckOwn,              // the program's: a routine, a maker, a parameter, a local
+    ckField,            // what may stand after the dot of a record
     ckOperatorWord,     // and, or, not, mod
     ckLiteral,          // true, false, null
     ckKeyword,          // if, while, print, ...
@@ -60,6 +67,7 @@ type
 
   TCompletionItem = record
     Word: String;           // lower case, suffix included
+    Shown: String;          // as the program spells it; Word for the language's own
     Kind: TCompletionKind;
   end;
   TCompletionItems = array of TCompletionItem;
@@ -104,6 +112,15 @@ function InLiteralOrComment(const ALine: String; ACol: Integer): Boolean;
   (engine/PhosphorLexer.pas#TLexer.Tokenize): `PrintLn` and `println` are one word. }
 function CompletionCandidates(const APrefix: String;
   AMaxTier: TPhosphorTier): TCompletionItems;
+
+{ The same with the program's own names, which win over a built-in of the same name
+  and keep the spelling they were declared with. }
+function CompletionCandidates(const APrefix: String; AMaxTier: TPhosphorTier;
+  const AOwn: array of String): TCompletionItems;
+
+{ The fields in AFields, `x, y, name$`, that begin with APrefix, sorted. After a dot
+  nothing else can stand. }
+function FieldCandidates(const APrefix, AFields: String): TCompletionItems;
 
 { The word to INSERT for a candidate, given what the user actually typed.
 
@@ -162,6 +179,8 @@ const
 function CompletionKindName(AKind: TCompletionKind): String;
 begin
   case AKind of
+    ckOwn: Result := 'yours';
+    ckField: Result := 'field';
     ckOperatorWord: Result := 'operator';
     ckLiteral: Result := 'literal';
     ckKeyword: Result := 'keyword';
@@ -317,23 +336,69 @@ begin
     if ACount = Length(AItems) then
       SetLength(AItems, Length(AItems) * 2 + 32);
     AItems[ACount].Word := AWords[I];
+    AItems[ACount].Shown := AWords[I];
     AItems[ACount].Kind := AKind;
     Inc(ACount);
   end;
 end;
 
+procedure AddOwn(var AItems: TCompletionItems; var ACount: Integer;
+  const AName: String; AKind: TCompletionKind; const APrefix: String);
+var
+  Folded: String;
+begin
+  Folded := LowerCase(AName);
+  if (Folded = '') or (Copy(Folded, 1, Length(APrefix)) <> APrefix) then
+    Exit;
+  if ACount = Length(AItems) then
+    SetLength(AItems, Length(AItems) * 2 + 32);
+  AItems[ACount].Word := Folded;
+  AItems[ACount].Shown := AName;
+  AItems[ACount].Kind := AKind;
+  Inc(ACount);
+end;
+
 function CompletionCandidates(const APrefix: String;
   AMaxTier: TPhosphorTier): TCompletionItems;
+begin
+  Result := CompletionCandidates(APrefix, AMaxTier, []);
+end;
+
+procedure SortItems(var AItems: TCompletionItems); forward;
+
+function FieldCandidates(const APrefix, AFields: String): TCompletionItems;
+var
+  Count, I: Integer;
+  L: TStringList;
+begin
+  Result := nil;
+  Count := 0;
+  L := TStringList.Create;
+  try
+    L.Delimiter := ',';
+    L.DelimitedText := AFields;
+    for I := 0 to L.Count - 1 do
+      AddOwn(Result, Count, L[I], ckField, LowerCase(APrefix));
+  finally
+    L.Free;
+  end;
+  SetLength(Result, Count);
+  SortItems(Result);
+end;
+
+function CompletionCandidates(const APrefix: String; AMaxTier: TPhosphorTier;
+  const AOwn: array of String): TCompletionItems;
 var
   Items: TCompletionItems;
-  Count, I, J: Integer;
+  Count, I: Integer;
   Pref: String;
-  Tmp: TCompletionItem;
 begin
   Pref := LowerCase(APrefix);
   Items := nil;
   Count := 0;
 
+  for I := 0 to High(AOwn) do
+    AddOwn(Items, Count, AOwn[I], ckOwn, Pref);
   { In the precedence usynphosphor.ScanIdentifier uses, so that when two lists
     hold one word the badge agrees with the colour. }
   AddList(Items, Count, PhosphorOperatorWords, ckOperatorWord, Pref);
@@ -345,34 +410,41 @@ begin
   if AMaxTier >= ptGui then
     AddList(Items, Count, PhosphorBuiltins(ptGui), ckBuiltinGui, Pref);
   SetLength(Items, Count);
+  SortItems(Items);
+  Result := Items;
+end;
 
+procedure SortItems(var AItems: TCompletionItems);
+var
+  Count, I, J: Integer;
+  Tmp: TCompletionItem;
+begin
   { Insertion sort by word. Each source list is already sorted, so this is close
     to its best case, and the whole array is at most 1198 rows on an empty
     prefix -- which is the one case a person never sees, because they pressed
     Ctrl+Space having typed something. }
-  for I := 1 to High(Items) do
+  for I := 1 to High(AItems) do
   begin
-    Tmp := Items[I];
+    Tmp := AItems[I];
     J := I - 1;
-    while (J >= 0) and (Items[J].Word > Tmp.Word) do
+    while (J >= 0) and (AItems[J].Word > Tmp.Word) do
     begin
-      Items[J + 1] := Items[J];
+      AItems[J + 1] := AItems[J];
       Dec(J);
     end;
-    Items[J + 1] := Tmp;
+    AItems[J + 1] := Tmp;
   end;
 
   { De-duplicate, keeping the FIRST of an equal run -- which after a stable sort
     is the one the precedence above put first. }
   Count := 0;
-  for I := 0 to High(Items) do
-    if (Count = 0) or (Items[Count - 1].Word <> Items[I].Word) then
+  for I := 0 to High(AItems) do
+    if (Count = 0) or (AItems[Count - 1].Word <> AItems[I].Word) then
     begin
-      Items[Count] := Items[I];
+      AItems[Count] := AItems[I];
       Inc(Count);
     end;
-  SetLength(Items, Count);
-  Result := Items;
+  SetLength(AItems, Count);
 end;
 
 function CompletionInsertion(const ATyped, ACandidate: String): String;

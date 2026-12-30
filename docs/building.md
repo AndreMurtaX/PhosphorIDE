@@ -342,26 +342,26 @@ python3 tools/gen-keywords.py ../Phosphor --check
 
 This one needs a Phosphor *checkout*, not a binary: it reads `.pas` sources. It
 regenerates `src/core/uphosphorlang.pas` into memory and diffs, printing
-`uphosphorlang.pas is current (551 core, 182 package, 439 gui, 1257 signatures over 1163 names)` or exiting non-zero with
+`uphosphorlang.pas is current (576 core, 308 package, 460 gui, 1495 signatures over 1334 names)` or exiting non-zero with
 `... is stale -- rerun tools/gen-keywords.py`.
 
-Before it generates anything it asserts the counts it extracted: 547 from `engine/libs`,
-182 from `host/packages`, 439 from `host/gui/libs` (as of Phosphor main, 2026-10-10). The unit ships 551 core names because
+Before it generates anything it asserts the counts it extracted: 572 from `engine/libs`,
+308 from `host/packages`, 460 from `host/gui/libs` (as of Phosphor main, 2026-12-30). The unit ships 576 core names because
 the script adds the four compiler special forms -- `eof`, `input$`, `loc`, `lof` -- which
 are in no registry and so cannot be extracted. If a Phosphor release moves one of those
 numbers the script refuses to run and says so, and a human decides what the new number is
 in a commit message. That refusal is the point: a new Phosphor release should show up
 here as a red build, not as an editor that has quietly stopped knowing about a built-in.
 
-What `--check` cannot catch: **the keywords.** Phosphor's lexer has no keyword table at
+**The keywords are held by hand, and compared.** Phosphor's lexer has no keyword table at
 all -- it emits every one of them as a plain identifier (`rem` and `mod` apart,
 which the lexer owns) and the parser decides from
-position (`engine/PhosphorLexer.pas#TLexer.Tokenize`), so there is nothing to extract. The 53
-keywords are held by hand in `gen-keywords.py` and checked against
-`TPhosphorCompiler.IsReservedWord` by a person. `--check` proves the committed unit
-matches the script; it does not prove the script matches Phosphor. A Phosphor release
-that adds a keyword is invisible to every gate in this repository until somebody reads
-`IsReservedWord`.
+position (`engine/PhosphorLexer.pas#TLexer.Tokenize`), so there is nothing to extract. The 60
+keywords are held by hand in `gen-keywords.py`. Since 2026-12-30 the script reads
+`TPhosphorCompiler.IsReservedWord` and `TLexer.MergeCompoundKeywords` and refuses to run
+when either has a word that its own list, or `uphosphorfold.MergedWithEnd`, has not. What
+it cannot see is a word decided by position alone, as `sub` and `include` are: those are
+in a list of their own, by hand.
 
 ### The generated units
 
@@ -446,8 +446,8 @@ unit's initialization section can start a thread.
 
 **`CompareFilenames`, never `=` or `SameText`, for paths.** The LazUtils function already
 knows that Windows is case-insensitive and Linux is not. Two behaviours depend on getting
-this right: "is this file already open in a tab" (`src/umainform.pas:508`) and the
-recent-files list (`src/core/uphosphorsettings.pas:278`). Compare with `=` and Windows
+this right: "is this file already open in a tab" (`src/umainform.pas:1059`) and the
+recent-files list (`src/core/uphosphorsettings.pas:303`). Compare with `=` and Windows
 opens one file into two tabs; compare with `SameText` and Linux merges two genuinely
 different files.
 

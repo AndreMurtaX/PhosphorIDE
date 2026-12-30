@@ -127,8 +127,13 @@ program phosphorcontract;
 {$mode objfpc}{$H+}
 
 uses
+  { First, or the transport's thread is a runtime error 232 on Unix. }
+  {$IFDEF UNIX}cthreads,{$ENDIF}
   SysUtils, Classes, FileUtil, LazFileUtils,
-  uphosphormsg, uphosphorhost, uhostprobe;
+  uphosphormsg, uphosphorhost, uhostprobe,
+  { The session against the real host: what it answers about a file the program
+    includes is a shape like any other. }
+  UTF8Process, Process, ubreakpoints, udebugproto, udebugsession, uphosphorprogram;
 
 { The scoreboard, shared with tests/phosphoridetest.lpr. }
 {$I checks.inc}
@@ -661,7 +666,7 @@ begin
   { THE HEADLINE: no path -- and STILL JUMPABLE, which is the half this program
     got wrong on its first run and the host got right. HasSourceLocation is
     `Kind in [pmkSourceError, pmkPackedError]) and (Line > 0)`
-    (`uphosphormsg.pas:427-430`): a packed diagnostic carries a line and no path,
+    (`uphosphormsg.pas:448-451`): a packed diagnostic carries a line and no path,
     and the editor supplies the path itself, because it knows which file it
     packed. Asserting False here would have pinned a bug that does not exist. }
   ParsesAs('pmkPackedError', FirstLine(R.StdErr), pmkPackedError, '', 4, True);
@@ -711,6 +716,174 @@ begin
 end;
 
 { --------------------------------------------------------------- the harness -- }
+
+{ ------------------------------------------------------- a program of files -- }
+
+type
+  { What the session said, one line each. }
+  TWitness = class
+    Session: TDebugSession;
+    Seen: TStringList;
+    Over: Boolean;
+    procedure Stopped(Sender: TObject; const APath: String; ALine: Integer;
+      AReason: TPdbpStopReason; const AText: String);
+    procedure Installed(Sender: TObject; const APath: String;
+      const AInstalled: TPdbpLines; const ARejected: TPdbpRejections);
+    procedure Stack(Sender: TObject; const AFrames: TPdbpFrames);
+    procedure Exited(Sender: TObject; AExitCode: Integer);
+  end;
+
+procedure TWitness.Stopped(Sender: TObject; const APath: String; ALine: Integer;
+  AReason: TPdbpStopReason; const AText: String);
+begin
+  Seen.Add(Format('stop %s:%d', [ExtractFileName(APath), ALine]));
+  Session.RequestStackTrace;
+end;
+
+procedure TWitness.Installed(Sender: TObject; const APath: String;
+  const AInstalled: TPdbpLines; const ARejected: TPdbpRejections);
+var
+  I: Integer;
+  S: String;
+begin
+  S := '';
+  for I := 0 to High(AInstalled) do
+    S := S + ' ' + IntToStr(AInstalled[I]);
+  Seen.Add('armed ' + ExtractFileName(APath) + S);
+end;
+
+procedure TWitness.Stack(Sender: TObject; const AFrames: TPdbpFrames);
+var
+  I: Integer;
+  S: String;
+begin
+  S := 'stack';
+  for I := 0 to High(AFrames) do
+    S := S + Format(' %s:%d', [ExtractFileName(AFrames[I].Path), AFrames[I].Line]);
+  Seen.Add(S);
+  Session.Resume;
+end;
+
+procedure TWitness.Exited(Sender: TObject; AExitCode: Integer);
+begin
+  Seen.Add('exit ' + IntToStr(AExitCode));
+  Over := True;
+end;
+
+procedure TestIncludes;
+const
+  Shape = 'a location in an included file';
+  Debug = 'breakpoints in an included file';
+var
+  R: TRunResult;
+  M: TPhosphorMessage;
+  Files: TProgramFiles;
+  Shown: array of String;
+  W: TWitness;
+  P: TProcessUTF8;
+  Main, Lib: TBreakpointItems;
+  Port: Word;
+  I: Integer;
+  Path: String;
+
+  procedure Put(const AName, AText: String);
+  var
+    S: TFileStream;
+  begin
+    ForceDirectoriesUTF8(ExtractFilePath(WorkDir + PathDelim + AName));
+    S := TFileStream.Create(WorkDir + PathDelim + AName, fmCreate);
+    try
+      S.WriteBuffer(AText[1], Length(AText));
+    finally
+      S.Free;
+    end;
+  end;
+
+  { The path the editor expects is the path the host prints, for this error. }
+  procedure Located(const AWhat, AMain: String; AFile, ALine: Integer);
+  var
+    F: Integer;
+  begin
+    Path := WorkDir + PathDelim + AMain;
+    R := Go(AMain, ['run', Path]);
+    Files := ScanProgram(Path, nil, nil);
+    SetLength(Shown, Length(Files));
+    for F := 0 to High(Files) do
+      Shown[F] := Files[F].Shown;
+    ShapeTrue(Shape, AWhat + ': every file was found', AFile <= High(Files),
+      IntToStr(Length(Files)));
+    if AFile > High(Files) then
+      Exit;
+    ParsePhosphorMessage(FirstLine(R.StdErr), M, Path, Shown);
+    ShapeEqInt(Shape, AWhat + ': it is a location', Ord(pmkSourceError), Ord(M.Kind));
+    ShapeEq(Shape, AWhat + ': in the file it is in', Shown[AFile], M.Path);
+    ShapeEqInt(Shape, AWhat + ': on its line', ALine, M.Line);
+  end;
+
+begin
+  Section := 'included files';
+  Put('inc/run.bas', 'include "../inclib/lib.bas"'#10'println half(0)'#10);
+  Put('inclib/lib.bas', 'include "deep.bas"'#10'function half(n)'#10 +
+    '  x = 1'#10'  return deep(n)'#10'end function'#10);
+  Put('inclib/deep.bas', 'function deep(n)'#10'  return 1 / n'#10'end function'#10);
+  Located('a run-time error two files down', 'inc/run.bas', 2, 2);
+  Put('inc/bad.bas', 'include "../inclib/broken.bas"'#10);
+  Put('inclib/broken.bas', 'x = 1'#10'y = )'#10);
+  Located('a compile error', 'inc/bad.bas', 1, 2);
+
+  { --- and the debugger ------------------------------------------------------ }
+  Put('inc/ok.bas', 'include "../inclib/lib.bas"'#10'println half(2)'#10 +
+    'println "end"'#10);
+  Path := WorkDir + PathDelim + 'inc/ok.bas';
+  Files := ScanProgram(Path, nil, nil);
+  LastFixture := 'inc/ok.bas';
+  LastCommand := 'phosphor debug --port';
+  W := TWitness.Create;
+  W.Seen := TStringList.Create;
+  W.Session := TDebugSession.Create(nil);
+  P := TProcessUTF8.Create(nil);
+  try
+    W.Session.OnStopped := @W.Stopped;
+    W.Session.OnLinesInstalled := @W.Installed;
+    W.Session.OnStackTrace := @W.Stack;
+    W.Session.OnExited := @W.Exited;
+    W.Session.Probe(Host);
+    Main := nil;
+    SetLength(Main, 1);
+    Main[0].Line := 3;
+    Lib := nil;
+    SetLength(Lib, 1);
+    Lib[0].Line := 3;
+    Port := W.Session.BeginListen(Path, Main, False);
+    W.Session.AlsoStopIn(Files[1].Shown, Lib);
+    P.Executable := Host;
+    P.Parameters.Add('debug');
+    P.Parameters.Add('--port');
+    P.Parameters.Add(IntToStr(Port));
+    P.Parameters.Add(Path);
+    P.Options := [poNoConsole];
+    P.Execute;
+    for I := 1 to 500 do
+    begin
+      W.Session.Poll;
+      if W.Over then
+        Break;
+      Sleep(20);
+    end;
+    ShapeEq(Debug, 'each file its own set, then the stops in order',
+      'armed ok.bas 3,armed lib.bas 3,stop lib.bas:3,stack lib.bas:3 ok.bas:2,' +
+      'stop ok.bas:3,stack ok.bas:3,exit 0',
+      StringReplace(Trim(W.Seen.Text), LineEnding, ',', [rfReplaceAll]));
+    W.Session.Stop(True);
+  finally
+    if P.Running then
+      P.Terminate(1);
+    P.Free;
+    W.Session.Free;
+    W.Seen.Free;
+    W.Free;
+  end;
+end;
 
 procedure Announce;
 begin
@@ -895,6 +1068,7 @@ begin
       TestWarningAndRepl;
       TestPacked;
       TestSelfDescription;
+      TestIncludes;
     finally
       if (WorkDir <> '') and DirectoryExists(WorkDir) then
         DeleteDirectory(WorkDir, False);

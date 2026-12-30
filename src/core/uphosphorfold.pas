@@ -7,7 +7,7 @@ unit uphosphorfold;
   without a window. The highlighter is the adapter; this is the rule.
 
   WHY THIS UNIT EXISTS AT ALL, and it is the whole of roadmap item 17's warning.
-  `usynphosphor.pas:24-31` records that Phosphor decides keywords by POSITION --
+  `usynphosphor.pas:26-33` records that Phosphor decides keywords by POSITION --
   the lexer has no keyword table, every keyword reaches the parser as an ordinary
   identifier (`engine/PhosphorLexer.pas#TLexer.Tokenize`), and `next = 5` is a legal
   assignment. It says in as many words that nothing downstream may assume a
@@ -385,6 +385,19 @@ type
   nothing -- bmNone. A block word inside a string or a comment is not a word at
   all -- bmNone. Those three are exactly roadmap item 22's done-when. }
 function MatchBlockAt(ALines: TStrings; ALine, ACol: Integer): TBlockMatch;
+
+{ THE LINE AS THE LANGUAGE READS IT: with the lines above and below that a bracket
+  makes one with it, comments gone and a space where each break was. AAt is where
+  byte ACol of line ALine is in the answer.
+
+  It is what lets a question about one line -- which call is the caret in, how many
+  values does it pass -- be asked of a call written over five. No more than
+  MaxJoinedLines on either side are read, because it is asked at every movement of
+  the caret. }
+function LogicalLine(ALines: TStrings; ALine, ACol: Integer; out AAt: Integer): String;
+
+const
+  MaxJoinedLines = 60;
 
 implementation
 
@@ -1085,6 +1098,52 @@ begin
       Inc(N);
     end;
   SetLength(Result, N);
+end;
+
+function LogicalLine(ALines: TStrings; ALine, ACol: Integer; out AAt: Integer): String;
+var
+  W: TLineWalk;
+  State: TWalkState;
+  I, Last, CodeEnd: Integer;
+  Piece: String;
+begin
+  Result := '';
+  AAt := ACol;
+  if (ALines = nil) or (ALine < 1) or (ALine > ALines.Count) then
+    Exit;
+  State := Default(TWalkState);
+  I := ALine - MaxJoinedLines;
+  if I < 1 then
+    I := 1;
+  Last := ALine + MaxJoinedLines;
+  if Last > ALines.Count then
+    Last := ALines.Count;
+  while I <= Last do
+  begin
+    WalkLine(W, ALines[I - 1], State);
+    if W.Depth = 0 then
+    begin
+      if I > ALine then
+        Exit;
+      Result := '';
+    end;
+    CodeEnd := 0;
+    while WalkNext(W) do
+      CodeEnd := W.Col + W.Size - 1;
+    State := WalkEnd(W);
+    Piece := Copy(W.Line, 1, CodeEnd);
+    if I = ALine then
+    begin
+      { The caret may be past the last word, and has to have somewhere to be. }
+      if ACol - 1 > CodeEnd then
+        Piece := Piece + StringOfChar(' ', ACol - 1 - CodeEnd);
+      AAt := Length(Result) + ACol;
+    end;
+    Result := Result + Piece + ' ';
+    if (State.Depth = 0) and (I >= ALine) then
+      Exit;
+    Inc(I);
+  end;
 end;
 
 function MatchBlockAt(ALines: TStrings; ALine, ACol: Integer): TBlockMatch;

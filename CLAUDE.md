@@ -44,21 +44,21 @@ Nothing is done on a claim. An increment is complete when all five hold:
    pass `-vewn` in `CustomOptions`; a note is a defect until proven cosmetic, and it is
    never suppressed.
 2. **Two binaries, and they answer different questions.**
-   `bin/phosphoridetest` is **all green** -- 992 checks on 2026-09-18, exit 0, the
+   `bin/phosphoridetest` is **all green** -- 1114 checks on 2026-12-30, exit 0, the
    same number on both machines. The count is
    printed; if it went down, something was deleted. It is HERMETIC: it spawns
    nothing, needs no other repository, and runs the same on a machine that has
    never seen Phosphor. Keep it that way.
 
    `bin/phosphorcontract` runs the **real `phosphor` binary** and asserts the
-   shapes this editor parses -- 163 checks on Windows and 164 on Linux on
-   2026-09-18, and the difference is deliberate: whether an echoed path is case-folded is a
+   shapes this editor parses -- 172 checks on Windows and 173 on Linux on
+   2026-12-30, and the difference is deliberate: whether an echoed path is case-folded is a
    question that only exists on a case-insensitive filesystem, so the same
    property is asserted through a refusal on the other one. Everything in the other program
    tests `uphosphormsg.pas` against strings THIS repository wrote down; this one
    is the only thing that notices when the host rewords a message, renumbers an
    exit code or moves a diagnostic to stdout, each of which silently breaks
-   jump-to-error while all 992 of those checks stay green. It **exits 77 and says
+   jump-to-error while all 1114 of those checks stay green. It **exits 77 and says
    so** when no host is found, because a check that quietly does not run reads as
    a pass; `--require-host` removes the skip, and CI passes it because the binary
    is built two steps earlier there.
@@ -74,7 +74,7 @@ Nothing is done on a claim. An increment is complete when all five hold:
    trap 3.
 4. **Both generated units are current, and no citation has rotted.**
    `python tools/gen-keywords.py ../Phosphor --check` prints
-   `uphosphorlang.pas is current (551 core, 182 package, 439 gui, 1257 signatures over 1163 names)`, and
+   `uphosphorlang.pas is current (576 core, 308 package, 460 gui, 1495 signatures over 1334 names)`, and
    `python tools/gen-icons.py --check` prints
    `uphosphoricons.pas is current (9 icons, 16 and 24 px)`. Both exit 0, and both
    build scripts run them. The icon check prints the TOOLBAR count only; the five
@@ -266,13 +266,13 @@ the bar.
   A dark outline on a dark toolbar is an icon nobody can see, and that is not a build
   failure either.
 - **`src/core/uphosphorlang.pas` is GENERATED. Never hand-edit it.** Rewrite it with
-  `python tools/gen-keywords.py ../Phosphor`. Its 53 keywords, 551 core, 182 package
-  and 439 GUI built-ins are facts about the *other* repository; a hand edit puts them
+  `python tools/gen-keywords.py ../Phosphor`. Its 60 keywords, 576 core, 308 package
+  and 460 GUI built-ins are facts about the *other* repository; a hand edit puts them
   in two places and the edited copy is the one that goes stale. The script asserts
-  `EXPECTED = {'core': 547, 'package': 182, 'gui': 439}`, and
-  `EXPECTED_SIG_NAMES` / `EXPECTED_SIG_PAIRS` for the signatures (547 registrations plus the
-  four special forms `eof input$ loc lof` makes the unit's 551; counts as of
-  Phosphor main, 2026-10-10, after its crypto library, grid selection and modal forms) and **refuses to
+  `EXPECTED = {'core': 572, 'package': 308, 'gui': 460}`, and
+  `EXPECTED_SIG_NAMES` / `EXPECTED_SIG_PAIRS` for the signatures (572 registrations plus the
+  four special forms `eof input$ loc lof` makes the unit's 576; counts as of
+  Phosphor main, 2026-12-30) and **refuses to
   generate** when Phosphor has moved, so a new Phosphor release is a red build rather
   than silence. Decide the new numbers deliberately, update `EXPECTED`, and say so in
   the commit message.
@@ -432,6 +432,13 @@ the bar.
   build the corpus, vary the neighbours.** The fix is in `uphosphorfold.WalkNext`: it
   rewinds, and the second word arrives by the one path every other word takes.
 
+- **ONE LINE IS NOT ENOUGH ANY MORE, AND A PROGRAM IS NOT ONE FILE.** Since 2026-12-28 a
+  call or a header goes on inside its brackets, a `type` holds lines that are not
+  statements, and `include` brings other files. `TWalkState` is what a line leaves for the
+  next one: every consumer passes it on, and a one-line call of `WalkLine` is right only
+  for a line known to stand alone. Which files a program has is asked of
+  `uphosphorprogram` and of nothing else, and `TProgramFile.Shown` is the path as the HOST
+  spells it: the error parser and `setBreakpoints` need that one, a tab needs `Path`.
 - **A DURATION IS TAKEN WITH `uphosphorclock`, NEVER WITH `Now`.** `SysUtils.Now` is a
   TDateTime read from the system time: on Windows it steps on the scheduler's tick, 15.6 ms
   by default, so asking it what one keystroke cost answers 0 or 15.6 with three decimal
@@ -449,7 +456,7 @@ the bar.
   turn -- operator, literal, keyword, and then each of the three built-in tiers, because
   `PhosphorBuiltinTier` loops -- and a word in none of them, which is most words a person
   types, paid for all six. (This said FIVE until 2026-09-17, in three places written the
-  same day from memory while `docs/roadmap.md` and `uphosphorlang.pas:1376` said six. A
+  same day from memory while `docs/roadmap.md` and `uphosphorlang.pas:1524` said six. A
   count is derived or it is cited.) One table and one binary search took the same measurement from
   **13,28 us per line to 2,28**, and the worst single keystroke at 5000 lines from
   86,46 ms to 19,74. `ScanFoldLine` costs 0,47 us in both runs; only its SHARE moved,
@@ -470,8 +477,8 @@ the bar.
 - **Every path comparison goes through `CompareFilenames`** (`LazFileUtils`). It
   already knows that Windows is case-insensitive and Linux is not, which is one fewer
   platform rule spelled out by hand. Three sites depend on it:
-  `uphosphorhost.pas:196` (de-duplicating host candidates),
-  `uphosphorsettings.pas:278` (the recent list) and `umainform.pas:508` (is this file
+  `uphosphorhost.pas:223` (de-duplicating host candidates),
+  `uphosphorsettings.pas:303` (the recent list) and `umainform.pas:1059` (is this file
   already open -- get it wrong and two tabs of one file quietly diverge).
 - **A discovered host path is never written back to the settings.** Empty `HostPath`
   means "search on every start". Writing a lucky guess back freezes a decision the user
@@ -509,7 +516,7 @@ marked 2026-09-16 were paid for driving it.
   window creates its first tab from `FormCreate`, before it is on screen, so the file
   named on the command line was reported as unopenable with the focus error as its
   reason. Focus is asked for once there is somewhere to put it: `FormShow` does it.
-  (`umainform.pas:443-455`.)
+  (`umainform.pas:452-464`.)
 - **A test program that links the LCL but must run headless names the widgetset unit
   directly.** `InterfaceBase` plus `Win32Int`/`Gtk2Int`, never `Interfaces`, whose
   initialisation opens the display before `main`. The technique is Phosphor's and the
@@ -796,7 +803,7 @@ completion) may be built on the assumption that a coloured keyword *is* a keywor
 
 ## Conventions
 
-- **Commit as** `--author="AndreMurtaX <andre.murta@fhinck.com>"`, and end the message
+- **Commit as** `--author="AndreMurtaX <11147122+AndreMurtaX@users.noreply.github.com>"`, and end the message
   with `Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>`. A green uncommitted
   increment is not shipped.
 - **Adapt the header comments with the code.** The long `WHY` blocks at the top of each

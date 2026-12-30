@@ -2,14 +2,16 @@ unit usynphosphor;
 
 { A SynEdit highlighter for Phosphor BASIC.
 
-  WHY THERE IS NO RANGE STATE. A SynEdit highlighter normally has to carry state
+  WHAT A LINE NEEDS TO KNOW OF THE ONE BEFORE, AND WHAT IT DOES NOT. A SynEdit highlighter normally has to carry state
   across lines, because a block comment or a multi-line string opened on line 10
   changes how line 400 is coloured. Phosphor has neither: `'` and `rem` run to
   end of line and nothing else starts a comment, and a string literal that
   reaches a newline is the hard lexical error `unterminated string` rather than
-  a continuation (engine/PhosphorLexer.pas#TLexer.Tokenize). So every line can
-  be coloured by looking at that line alone -- GetRange/SetRange stay the base
-  class's no-ops, and editing line 10 never repaints line 400.
+  a continuation (engine/PhosphorLexer.pas#TLexer.Tokenize). So strings,
+  comments and numbers are coloured by looking at one line alone. What does cross
+  a line, since 2026-12-28, is an open bracket and an open `type`: a `next` in the
+  middle of a call written over five lines is a variable. That is uphosphorfold's
+  TWalkState, and it travels in the range with the fold stack.
 
   WHAT IT COLOURS THAT A KEYWORD LIST CANNOT. Two of Phosphor's rules are exactly
   the kind a beginner loses an hour to, and both are visible at lexing time, so
@@ -35,9 +37,8 @@ unit usynphosphor;
 
   AND IT FOLDS NOW, WHICH COST SOMETHING THIS HEADER USED TO PROMISE.
 
-  Until 2026-09-16 this class derived from TSynCustomHighlighter and the two
-  paragraphs above were the whole story: no range state, so editing line 10 never
-  repainted line 400. Folding is not reachable without the other base class --
+  Until 2026-09-16 this class derived from TSynCustomHighlighter and had no range
+  state at all, so editing line 10 never repainted line 400. Folding is not reachable without the other base class --
   TSynEditFoldedView refuses a highlighter that is not a TSynCustomFoldHighlighter
   (syneditfoldedview.pp:3570-3576) and there is no seam that accepts fold ranges
   from outside -- so the class was promoted, and a per-line fold stack is now
@@ -56,11 +57,7 @@ unit usynphosphor;
   block stops one line later; an edit that OPENS or CLOSES a block rescans to
   the end of the file.
 
-  WHAT IT DID NOT COST is the thing the range state was avoided for. There is
-  still no lexical state across lines: no block comment, no multi-line string. A
-  line is still coloured by looking at that line alone. GetRange/SetRange/ResetRange
-  are the base class's; since 2026-12-30 the range carries, beside the fold stack,
-  uphosphorfold's TWalkState, because a bracket may close some lines below.
+  GetRange/SetRange/ResetRange stay the base class's.
 
   AND THE FOLD DECISIONS ARE NOT MADE HERE. They are `uphosphorfold`'s, computed
   structurally from the line's text -- not from what this unit painted. That is

@@ -208,21 +208,21 @@ python tools/gen-keywords.py ../Phosphor --check    # CI: fail if it would chang
 
 The word lists are facts about *another repository*, and typing them here would put
 those facts in two places -- the second copy being the one that goes stale. The
-generator asserts its counts (547 core registrations, 182 package, 439 GUI, as of
-Phosphor 0.1.0) and
+generator asserts its counts (572 core registrations, 308 package, 460 GUI, as of
+Phosphor main, 2026-12-30) and
 **refuses to generate** if Phosphor has moved, so a new Phosphor release that adds a
 built-in arrives as a red build rather than as silence. `--check` regenerates into
 memory and diffs.
 
-The keywords are the exception, and they are not generated at all: Phosphor's lexer has
-no keyword table, so there is nothing to extract. The 53 of them are held by hand in
-`gen-keywords.py` and checked against `TPhosphorCompiler.IsReservedWord` by a person,
-which means a Phosphor release that adds a keyword passes every gate here in silence.
+The keywords are the exception, and they are not generated: Phosphor's lexer has no
+keyword table, so there is nothing to extract. The 60 of them are held by hand in
+`gen-keywords.py`, which compares them with the words the compiler reserves and with its
+table of compound words, and refuses to generate when the two differ.
 
-What the editor therefore knows: **53 keywords** and **1172 built-in names** in three
-availability tiers -- 551 core (the 547 registrations plus `eof`, `input$`, `loc` and
-`lof`, four special forms the compiler handles itself and no registry lists), 182 from
-the opt-in host packages, 439 GUI. The tiers are three lists rather than one because
+What the editor therefore knows: **60 keywords** and **1344 built-in names** in three
+availability tiers -- 576 core (the 572 registrations plus `eof`, `input$`, `loc` and
+`lof`, four special forms the compiler handles itself and no registry lists), 308 from
+the opt-in host packages, 460 GUI. The tiers are three lists rather than one because
 they are not interchangeable: core is always there, package names exist only because
 the console host links every package, and GUI names exist only where a graphical
 session was reachable when the program started. A program calling one is portable in a
@@ -230,12 +230,12 @@ way `print` is not, and it is coloured differently for that reason. Lookup is
 case-insensitive because Phosphor lowercases every identifier as it scans, and a type
 suffix is part of the name -- `left$` is the word, and `left` alone is not a built-in.
 
-There is **no lexical range state**. A SynEdit highlighter normally carries state across
-lines for block comments and multi-line strings; Phosphor has neither -- `'` and `rem` run
-to end of line, and a string literal that reaches a newline is the hard lexical error
-`unterminated string`. So every line is coloured by looking at that line alone. (The
-highlighter does carry a FOLD stack, because folding is not reachable without it; see
-Folding below for what that cost.)
+**What one line leaves for the next is small.** Phosphor has no block comment and no
+string of several lines -- `'` and `rem` run to end of line, and a string literal that
+reaches a newline is the hard lexical error `unterminated string`. But a call or a header
+may go on inside its brackets, and the lines between `type` and `end type` are fields. So
+the highlighter carries the depth of brackets, whether an `if` still waits for its `then`,
+and whether a type is open, beside the fold stack described under Folding.
 
 Two things get painted that a keyword list cannot reach, and they were chosen because
 Phosphor's own documentation names them as what beginners hit most:
@@ -260,7 +260,7 @@ and `mod`, are the exception and are treated as absolute.
 
 ## Completion
 
-**Ctrl+Space**, or **Edit > Complete Word**, offers every name this host knows — 53 keywords, 551 core built-ins, 182 from packages, 439 GUI — filtered by
+**Ctrl+Space**, or **Edit > Complete Word**, offers every name this host knows — 60 keywords, 576 core built-ins, 308 from packages, 460 GUI — and the program's own, filtered by
 what you have typed, each row showing which tier it came from.
 
 The tier matters and is not decoration. Core is always there. A package name runs
@@ -269,6 +269,11 @@ GUI name exists only where a graphical session was reachable when the program
 started. **Preferences > Completion offers** sets the ceiling, and it defaults to
 core and package: offering `form@` as confidently as `println` is how a program
 that works on its author's desktop reaches a server and stops.
+
+**The program's own names come first**: its functions, subs and types, those of the files
+it includes, and the parameters and locals of the routine the caret is in, spelled as they
+were declared. After the dot of a record, `e@.`, only fields are offered: those of the
+type the program gives to `e@`, or of every type when it does not say.
 
 It stays quiet inside a string or a comment, and says so in the status bar rather
 than appearing broken.
@@ -281,6 +286,9 @@ being typed in brackets.
 mid$(string, [number])
 mid$(string, [number], number)
 ```
+
+A routine of the program shows its own names and default values, and so does the maker of
+a type. A call written over several lines is still one call.
 
 Two arities, because Phosphor's registry overwrites by SIGNATURE and not by name.
 The kinds are all there is to show — the registry stores argument kinds and no
@@ -366,6 +374,11 @@ defines writes one line to the status bar -- a call to an undefined name
 compiles in Phosphor and fails only when it runs, so finding nothing is an
 ordinary answer and not a diagnostic.
 
+**Subs and types are definitions too, and a program is more than one file.** The outline
+lists `function`, `sub` and `type`. F12 finds a name in the files the program includes and
+opens them, and on the `include` itself it opens the file. An open tab is read before the
+disk, so a library being edited is seen as it stands.
+
 Labels and `gosub` targets are deliberately absent. They are a second table in
 the compiler that never consults the function table, and an absence that is
 written down beats a jump that is wrong and looks right.
@@ -373,9 +386,8 @@ written down beats a jump that is wrong and looks right.
 ## Folding
 
 `if`/`endif`, `for`/`next`, `while`/`wend`, `do`/`loop`, `repeat`/`until`,
-`select`/`endselect` and `function`/`endfunction` fold from the gutter. Seven kinds,
-where the roadmap that asked for this named five: `do while ... loop` and
-`repeat ... until` are blocks too.
+`select`/`endselect`, `function`/`endfunction`, `sub`/`endsub` and `type`/`endtype` fold
+from the gutter. Nine kinds.
 
 **What the folder refuses to fold is the interesting half.** Phosphor decides keywords by
 POSITION -- the lexer has no keyword table at all -- so `next = 5` is a legal assignment
@@ -393,7 +405,9 @@ println "for i = 1 to 3 endif"    a block word inside a literal
 The rules are in `src/core/uphosphorfold.pas`, which has no LCL in it and is checked
 headless: a terminator is honoured only when its own kind is the block actually open, an
 opener fires only where a statement may begin, an `if` opens a block only when nothing
-follows its `then`, and `else if` is one token rather than a second `if`.
+follows its `then`, and `else if` is one token rather than a second `if`. A word inside
+brackets, or after the dot of a record, never opens or closes anything, however many lines
+the brackets take.
 
 **It cost something, and the number is written down.** Folding needs a different
 highlighter base class, and with it a per-line fold stack. Scanning one line is unchanged
@@ -454,6 +468,10 @@ and the program stops there with the line highlighted and its variables listed. 
 A breakpoint the host could not arm -- on a blank line, a comment, an `endfunction` --
 is drawn grey instead of red, because the host answers `setBreakpoints` with the set it
 actually installed and a mark that will never fire should not look like one that will.
+
+**In every file of the program.** A breakpoint in an included file is sent with that
+file's name, before the program starts; the program stops there, in its tab; and an error
+in an included file is a row of Problems that opens it.
 
 The editor still does not contain an interpreter. A debug session is
 `phosphor debug --port <n> <file.bas>` as a child process, talking back over a loopback

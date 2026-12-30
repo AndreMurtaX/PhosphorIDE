@@ -35,8 +35,9 @@ OUT="$HERE/shots"
 mkdir -p "$OUT"
 rm -f "$OUT"/*.png "$OUT"/*.xwd
 
-export DISPLAY=:0
-export XAUTHORITY=$(ls /run/user/1000/.mutter-Xwaylandauth.* 2>/dev/null | head -1)
+# LANE_DISPLAY for a virtual screen, where the cookie is xvfb-run's own.
+export DISPLAY="${LANE_DISPLAY:-:0}"
+[ -n "${LANE_DISPLAY:-}" ] || export XAUTHORITY=$(ls /run/user/1000/.mutter-Xwaylandauth.* 2>/dev/null | head -1)
 
 fixture="${1:-$HERE/lane345.bas}"
 script="${2:-$HERE/steps-lane.txt}"

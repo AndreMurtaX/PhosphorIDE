@@ -46,11 +46,12 @@ uses
   { The search runs against a tree this program writes into a temporary
     directory: no fixture in the repository, nothing to keep in step, and the
     same answers on a machine that has never seen this project. }
-  ufindinfiles, FileUtil,
+  ufindinfiles, FileUtil, LazFileUtils,
   { The outline scans a buffer that is a string literal in this file: ten
     definitions and every legal spelling that breaks the obvious scanner, with
     no fixture on disk to keep in step with it. }
   uphosphoroutline,
+  uphosphorprogram,
   { Only for the two free functions that mark a handle close-on-exec. A
     TPhosphorRunner cannot be constructed here -- Create builds a TTimer and this
     program deliberately never makes a widgetset -- and it does not need to be:
@@ -570,6 +571,158 @@ begin
 end;
 
 { ------------------------------------------------------------- completion --- }
+
+{ ------------------------------------------------ a program of many files --- }
+
+type
+  { Stands in for the tab a library is open in. }
+  TOneTab = class
+    Path, Text: String;
+    function Open(const APath: String; ALines: TStrings): Boolean;
+  end;
+
+function TOneTab.Open(const APath: String; ALines: TStrings): Boolean;
+begin
+  Result := LazFileUtils.CompareFilenames(APath, Path) = 0;
+  if Result then
+    ALines.Text := Text;
+end;
+
+procedure TestProgram;
+var
+  Root, Main, Owner: String;
+  Files: TProgramFiles;
+  L: TStringList;
+  Tab: TOneTab;
+  F, D, At: Integer;
+  Items: TCompletionItems;
+  M: TPhosphorMessage;
+
+  procedure Put(const AName, AText: String);
+  var
+    S: TFileStream;
+  begin
+    ForceDirectories(ExtractFilePath(Root + AName));
+    S := TFileStream.Create(Root + AName, fmCreate);
+    try
+      S.WriteBuffer(AText[1], Length(AText));
+    finally
+      S.Free;
+    end;
+  end;
+
+  function FieldAt(const ALine: String; AStart: Integer): String;
+  begin
+    if FieldAtCaret(ALine, AStart, Owner) then
+      Result := '<' + Owner + '>'
+    else
+      Result := 'no';
+  end;
+
+  function Joined(ALine, ACol: Integer): String;
+  begin
+    Result := LogicalLine(L, ALine, ACol, At);
+  end;
+
+begin
+  Group('uphosphorprogram: a program and the files it includes');
+  Root := GetTempDir(False) + 'phosphoride-program-' + IntToStr(Random(1000000)) +
+    PathDelim;
+  L := TStringList.Create;
+  Tab := TOneTab.Create;
+  try
+    Main := Root + 'main.bas';
+    Put('main.bas', 'include "lib/a.bas"'#10'include "gone.bas"'#10 +
+      'function top()'#10'  return a(1)'#10'end function'#10);
+    { A BOM, a cycle, and a name relative to the file it is written in. }
+    Put('lib/a.bas', #$EF#$BB#$BF'include "b.bas"'#10'function a(x)'#10 +
+      '  return x'#10'end function'#10);
+    Put('lib/b.bas', 'include "a.bas"'#10'include "../main.bas"'#10 +
+      'type enemy'#10'  x, y'#10'  pos@ = point@(1, 2)'#10'end type'#10 +
+      'type point'#10'  px, py'#10'end type'#10'sub hello(who$ = "you")'#10'end sub'#10);
+
+    Files := ScanProgram(Main, nil, nil);
+    CheckEqInt('three files, each once, and the missing one left out', 3, Length(Files));
+    if Length(Files) <> 3 then
+      Exit;
+    CheckEq('the program is first', Main, Files[0].Shown);
+    CheckEq('an include is spelled as the host spells it', Root + 'lib/a.bas',
+      Files[1].Shown);
+    { Built with the separator ExtractFilePath left, then the name verbatim. }
+    CheckEq('and one inside it is relative to it',
+      ExtractFilePath(Root + 'lib/a.bas') + 'b.bas', Files[2].Shown);
+    CheckEqInt('a byte-order mark does not hide the first line', 1, Length(Files[1].Funcs));
+
+    Check('a function of an include is found', FindInProgram(Files, 'a', 1, F, D));
+    CheckEqInt('  in its file', 1, F);
+    CheckEqInt('  on its line', 2, Files[F].Funcs[D].Line);
+    Check('a default value makes a call shorter', FindInProgram(Files, 'hello', 0, F, D));
+    Check('and nobody takes three', not FindInProgram(Files, 'hello', 3, F, D));
+    CheckEqInt('a file is found by its path', 2,
+      FileInProgram(Files, Root + 'lib' + PathDelim + 'b.bas'));
+    CheckEqInt('and a stranger is not', -1, FileInProgram(Files, Root + 'x.bas'));
+
+    { THE TAB WINS OVER THE DISK. }
+    Tab.Path := Root + 'lib' + PathDelim + 'a.bas';
+    Tab.Text := 'function fresh()'#10'end function'#10;
+    Files := ScanProgram(Main, nil, @Tab.Open);
+    CheckEqInt('an open library is read from its tab', 2, Length(Files));
+    Check('  as it is there', FindInProgram(Files, 'fresh', 0, F, D));
+
+    { A BUFFER WITH NO FILE has no folder for a name to be relative to. }
+    L.Text := 'include "lib/a.bas"'#10'function z()'#10'end function'#10;
+    CheckEqInt('an untitled buffer follows nothing', 1, Length(ScanProgram('', L, nil)));
+
+    { --- fields ------------------------------------------------------------- }
+    CheckEq('after e@. the owner is e@', '<e@>', FieldAt('e@.x', 4));
+    CheckEq('with nothing typed yet', '<e@>', FieldAt('e@.', 4));
+    CheckEq('after an index it has no name', '<>', FieldAt('a@[1].x', 7));
+    CheckEq('nor after a call', '<>', FieldAt('f@(1).x', 7));
+    CheckEq('a number is not a record', 'no', FieldAt('x = 2.', 7));
+    CheckEq('nor is a plain variable', 'no', FieldAt('x.y', 3));
+    CheckEq('and it is folded', '<foe@>', FieldAt('Foe@.x', 6));
+    CheckEq('a chain gives the nearest', '<pos@>', FieldAt('e@.pos@.x', 9));
+
+    Files := ScanProgram(Main, nil, nil);
+    L.Text := 'e@ = enemy@(1, 2)'#10'println e@.x'#10;
+    CheckEq('a maker says which fields', 'x,y,pos@', FieldsFor(Files, L, 'e@'));
+    CheckEq('and so does the default of a field', 'px,py', FieldsFor(Files, L, 'pos@'));
+    CheckEq('an unknown one is offered them all', 'x,y,pos@,px,py',
+      FieldsFor(Files, L, 'q@'));
+
+    { --- a call over several lines ------------------------------------------ }
+    L.Text := 'z = 1'#10'println max(1,  '' the first'#10'  2'#10')'#10'w = 2'#10;
+    CheckEq('the lines of a call are one', 'println max(1,   2 ) ', Joined(3, 4));
+    CheckEq('  and the caret is where it was', '2', Copy(Joined(3, 3), At, 1));
+    CheckEq('a line on its own is itself', 'w = 2 ', Joined(5, 1));
+
+    { --- completion --------------------------------------------------------- }
+    Items := CompletionCandidates('gre', ptGui, ['Greet', 'other']);
+    CheckEqInt('a name of the program is offered', 1, Length(Items));
+    CheckEq('  as it was declared', 'Greet', Items[0].Shown);
+    Items := CompletionCandidates('len', ptGui, ['Len']);
+    Check('and wins over a built-in of the same name', Items[0].Kind = ckOwn);
+    Items := FieldCandidates('P', 'x,pos@,px');
+    CheckEqInt('fields by their beginning, whatever the case', 2, Length(Items));
+    CheckEq('  sorted', 'pos@', Items[0].Word);
+
+    { --- an error in an included file --------------------------------------- }
+    ParsePhosphorMessage('phosphor: p/lib.bas:7: division by zero', M, 'p/main.bas',
+      ['p/main.bas', 'p/lib.bas']);
+    Check('an included file is a place', M.Kind = pmkSourceError);
+    CheckEq('  with its path', 'p/lib.bas', M.Path);
+    CheckEqInt('  and its line', 7, M.Line);
+    ParsePhosphorMessage('phosphor: q/lib.bas:7: division by zero', M, 'p/main.bas',
+      ['p/main.bas', 'p/lib.bas']);
+    Check('a file nobody included is not', M.Kind = pmkHostError);
+    CheckEq('  and the line is kept whole',
+      'phosphor: q/lib.bas:7: division by zero', M.Raw);
+  finally
+    Tab.Free;
+    L.Free;
+    DeleteDirectory(Root, False);
+  end;
+end;
 
 procedure TestCompletion;
 var
@@ -4049,6 +4202,7 @@ begin
   TestClassify;
   TestCompletion;
   TestOutline;
+  TestProgram;
   TestFindInFiles;
   TestReplaceInFiles;
   TestHandlePrivacy;

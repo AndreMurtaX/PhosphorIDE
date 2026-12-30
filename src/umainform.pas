@@ -34,7 +34,8 @@ uses
   uwatchlist,
   SynEditHighlighter,
   usynphosphor, uphosphorlang, udebugproto, udebugsession, uphosphoricons,
-  uphosphorcomplete, uphosphoroutline, uphosphorrepl, ufindinfiles, uphosphorfold,
+  uphosphorcomplete, uphosphoroutline, uphosphorprogram, uphosphorrepl, ufindinfiles,
+  uphosphorfold,
   SynCompletion;
 
 type
@@ -298,6 +299,9 @@ type
       sends the caret into the wrong file. Captured at the moment the child is
       spawned, and only cleared when the next one is. }
     FRunPath: String;
+    { That program and the files it includes, as they were on disk when it started.
+      Shown is how the host will spell each in an error. }
+    FRunFiles: TProgramFiles;
     FProblemLines: TStringList; // 'path|line' parallel to ListProblems.Items
     { The output pane is one memo fed by two streams. When a stream hands over an
       unterminated line -- a prompt -- the next thing from THAT stream continues
@@ -319,9 +323,11 @@ type
       nothing after it, exit 0, no summary. }
     FDebugTimer: TTimer;
 
-    { Where execution is stopped, and in which file. Line 0 means nowhere, which
-      is what clears the current-line paint. }
+    { The program being debugged. }
     FDebugPath: String;
+    { Where execution is stopped, and in which file, which may be one the program
+      includes. Line 0 means nowhere, which is what clears the current-line paint. }
+    FStopPath: String;
     FDebugLine: Integer;
     { Shown once per session, on the first stop. Switching to the pane on EVERY
       stop would take the output tab away from someone who chose it, and never
@@ -406,6 +412,9 @@ type
       caught up with a tab change cannot send the caret into the wrong file --
       GotoSource simply finds no document of that name and does nothing. }
     FOutline: TOutlineFuncs;
+    { The buffer and the files it includes, from the same scan. FOutline is the
+      first one's. }
+    FProgram: TProgramFiles;
     FOutlineTimer: TTimer;
     FOutlineRows: TStringList;
     { The list is being refilled, so the selection changes it makes are ours and
@@ -458,8 +467,10 @@ type
       would usually still be true and would sometimes be a lie, and the lie is
       invisible: the user edits the file, the line moves, and a stale flag says a
       live breakpoint is dead. }
-    FInstalledPath: String;
-    FInstalledLines: TPdbpLines;
+    FInstalled: array of record
+      Path: String;
+      Lines: TPdbpLines;
+    end;
     FWatches: TWatchList;
     { WHICH FRAME THE WATCHES WERE LAST ASKED ABOUT. The call-stack selection
       drives the variables pane by frame index and must drive this one the same
@@ -539,6 +550,9 @@ type
     function FrameName(AIndex: Integer): String;
     procedure SyncBreakpoints(ADoc: TEditorDoc);
     function DocByPath(const APath: String): TEditorDoc;
+    function OpenText(const APath: String; ALines: TStrings): Boolean;
+    function SourcePath(const APath: String): String;
+    function OwnNames(ALine: Integer): TStringArray;
     function BreakpointIsArmed(ADoc: TEditorDoc; ALine: Integer): Boolean;
     procedure ClearVariables;
 
@@ -1485,7 +1499,10 @@ end;
 
 function TFrmMain.EnsureSavedForRun(out APath: String): Boolean;
 var
-  Doc: TEditorDoc;
+  Doc, Other: TEditorDoc;
+  Files: TProgramFiles;
+  Asked: Boolean;
+  I: Integer;
 begin
   Result := False;
   APath := '';
@@ -1509,6 +1526,33 @@ begin
       'The file has unsaved changes. Run the version on disk?',
       mtConfirmation, [mbYes, mbNo], 0) <> mrYes then
       Exit;
+  end;
+
+  { AND THE FILES IT INCLUDES, by the same preference. They are part of the program
+    that is about to run, and an edit in the tab of a library that the run did not
+    see would be looked for in the wrong place. }
+  Files := ScanProgram(Doc.FileName, nil, nil);
+  Asked := False;
+  for I := 1 to High(Files) do
+  begin
+    Other := DocByPath(Files[I].Path);
+    if (Other = nil) or not Other.Modified then
+      Continue;
+    if FSettings.SaveBeforeRun then
+    begin
+      SaveDoc(Other);
+      if Other.Modified then
+        Exit;
+    end
+    else if not Asked then
+    begin
+      Asked := True;
+      if MessageDlg('PhosphorIDE',
+        Format('%s, which this program includes, has unsaved changes. ' +
+               'Run the version on disk?', [ExtractFileName(Other.FileName)]),
+        mtConfirmation, [mbYes, mbNo], 0) <> mrYes then
+        Exit;
+    end;
   end;
 
   APath := Doc.FileName;
@@ -1587,6 +1631,9 @@ begin
     FRunPath := Doc.FileName
   else
     FRunPath := '';
+  FRunFiles := nil;
+  if FRunPath <> '' then
+    FRunFiles := ScanProgram(FRunPath, nil, nil);
   { AND THIS ONE STILL SWITCHES, even with the REPL on screen. Run is something
     the user just asked for, like Find in Files or the Outline, and every one of
     those brings its own pane forward; refusing to would be the one explicit
@@ -1703,6 +1750,8 @@ procedure TFrmMain.RunnerOutput(Sender: TObject; AKind: TRunStream; const AText:
   ACompleteLine: Boolean);
 var
   Msg: TPhosphorMessage;
+  Included: array of String;
+  I: Integer;
 begin
   AppendOutput(AKind, AText, ACompleteLine);
 
@@ -1723,7 +1772,11 @@ begin
     For a pack run FRunPath is the `.bas` while the host echoes the `.pbc`, so
     every pack refusal is a mismatch and lands as pmkHostError -- which is right,
     because the pack door has no located site to report. }
-  if not ParsePhosphorMessage(AText, Msg, FRunPath) then
+  Included := nil;
+  SetLength(Included, Length(FRunFiles));
+  for I := 0 to High(FRunFiles) do
+    Included[I] := FRunFiles[I].Shown;
+  if not ParsePhosphorMessage(AText, Msg, FRunPath, Included) then
     Exit;
   if Msg.Kind = pmkPlain then
     Exit;
@@ -1912,8 +1965,11 @@ begin
   { The host echoes the path it was GIVEN, relative if that is what it got. The
     file this editor handed it is the one it means, so that is what is recorded --
     resolving the echo against a working directory would be a second way to be
-    wrong about the same thing. }
-  if AMsg.Kind = pmkSourceError then
+    wrong about the same thing. The file it INCLUDED is named in full, because the
+    path it was given is: see SourcePath. }
+  if (AMsg.Kind = pmkSourceError) and (AMsg.Path <> '') then
+    Path := SourcePath(AMsg.Path)
+  else if AMsg.Kind = pmkSourceError then
     Path := AFallbackPath
   else
     Path := '';
@@ -2161,7 +2217,7 @@ end;
 procedure TFrmMain.ActCompleteExecute(Sender: TObject);
 var
   Doc: TEditorDoc;
-  Line: String;
+  Line, RecName: String;
   I: Integer;
   P: TPoint;
 begin
@@ -2169,6 +2225,9 @@ begin
   if (Doc = nil) or (Doc.Edit = nil) then
     Exit;
 
+  { The program's own names come from the scan the outline is made of, brought up to
+    date now: the last keystroke may be a second old or a tenth. }
+  RebuildOutline;
   Line := Doc.Edit.LineText;
   { NOT INSIDE A STRING OR A COMMENT, and said out loud rather than ignored. A
     shortcut that silently does nothing is indistinguishable from one that is
@@ -2198,7 +2257,14 @@ begin
   FCompletionTyped := PrefixAtCaret(Line, Doc.Edit.LogicalCaretXY.X,
                                     FCompletionStart);
   FCompletionLine := Doc.Edit.CaretY;
-  FCompletionItems := CompletionCandidates(FCompletionTyped, CompletionTier);
+  { AFTER THE DOT OF A RECORD ONLY ITS FIELDS CAN STAND, and offering the language
+    there is offering what will not compile. }
+  if FieldAtCaret(Line, FCompletionStart, RecName) then
+    FCompletionItems := FieldCandidates(FCompletionTyped,
+      FieldsFor(FProgram, Doc.Edit.Lines, RecName))
+  else
+    FCompletionItems := CompletionCandidates(FCompletionTyped, CompletionTier,
+      OwnNames(Doc.Edit.CaretY));
   if Length(FCompletionItems) = 0 then
   begin
     StatusBar1.Panels[3].Text :=
@@ -2210,7 +2276,7 @@ begin
   try
     FCompletion.ItemList.Clear;
     for I := 0 to High(FCompletionItems) do
-      FCompletion.ItemList.Add(FCompletionItems[I].Word);
+      FCompletion.ItemList.Add(FCompletionItems[I].Shown);
   finally
     FCompletion.ItemList.EndUpdate;
   end;
@@ -2226,6 +2292,8 @@ end;
 procedure TFrmMain.CompletionAccepted(var AValue: String;
   ASourceValue: String; var ASourceStart, ASourceEnd: TPoint;
   AKeyChar: TUTF8Char; AShift: TShiftState);
+var
+  I: Integer;
 begin
   { THE RANGE IS OURS, NOT THE POPUP'S. TSynCompletion works out what to replace
     from SynEdit's identifier characters; this replaces exactly what
@@ -2239,6 +2307,12 @@ begin
     ASourceEnd := Point(FCompletionStart + Length(FCompletionTyped),
                         FCompletionLine);
   end;
+  { A name of the program's keeps the spelling it was declared with; only the
+    language's, which has none, follows the case that was typed. }
+  for I := 0 to High(FCompletionItems) do
+    if (FCompletionItems[I].Kind in [ckOwn, ckField]) and
+       (FCompletionItems[I].Shown = AValue) then
+      Exit;
   AValue := CompletionInsertion(FCompletionTyped, AValue);
 end;
 
@@ -2967,6 +3041,7 @@ begin
   if Doc = nil then
   begin
     FOutline := nil;
+    FProgram := nil;
     Path := '';
   end
   else
@@ -2974,7 +3049,8 @@ begin
     { THE BUFFER AND NOT THE FILE ON DISK. The outline exists to describe what is
       being typed, and the file on disk is a version of it that stopped being
       true at the first keystroke. }
-    FOutline := ScanOutline(Doc.Edit.Lines);
+    FProgram := ScanProgram(Doc.FileName, Doc.Edit.Lines, @OpenText);
+    FOutline := FProgram[0].Funcs;
     Path := Doc.FullDisplayName;
   end;
 
@@ -2993,7 +3069,12 @@ begin
         yet. An unterminated definition is what every function looks like while
         it is being written, so it is a note and not a complaint. }
       if FOutline[I].EndLine = 0 then
-        Row := Row + '   (no endfunction yet)';
+        case FOutline[I].Kind of
+          okSub: Row := Row + '   (no end sub yet)';
+          okType: Row := Row + '   (no end type yet)';
+        else
+          Row := Row + '   (no end function yet)';
+        end;
       if FOutline[I].Nested then
         Row := Row + '   (nested -- the host refuses this)';
       { AND THE ANNOTATION IS COMPUTED WITH THE LOOKUP F12 USES. A second
@@ -3017,7 +3098,7 @@ begin
         trick FProblemLines uses for a diagnostic that carries no location, so
         the two arrays can never fall out of step. "None" is an answer, and it
         has to arrive where the question was asked. }
-      ListOutline.Items.Add('-- no function definitions in this buffer');
+      ListOutline.Items.Add('-- no functions, subs or types in this buffer');
       FOutlineRows.Add('0|');
     end;
   finally
@@ -3152,9 +3233,11 @@ end;
 procedure TFrmMain.ActGotoDefinitionExecute(Sender: TObject);
 var
   Doc: TEditorDoc;
-  Funcs: TOutlineFuncs;
-  Line, Nm, Extra, TierName: String;
-  Col, Start, Idx, Args, Defined, I, Enclosing: Integer;
+  Funcs, All: TOutlineFuncs;
+  Files: TProgramFiles;
+  Incs: TIncludeLines;
+  Line, Nm, Extra, TierName, Target: String;
+  Col, Start, Idx, Args, Defined, I, J, Enclosing, At: Integer;
   Tier: TPhosphorTier;
 begin
   Doc := ActiveDoc;
@@ -3164,6 +3247,22 @@ begin
   Line := Doc.Edit.LineText;
   { The BYTE column, because LineText is bytes. See ActCompleteExecute. }
   Col := Doc.Edit.LogicalCaretXY.X;
+
+  { ON AN INCLUDE, THE FILE. The one string that is a place to go to. }
+  Incs := ScanIncludes(Doc.Edit.Lines);
+  for I := 0 to High(Incs) do
+    if (Incs[I].Line = Doc.Edit.CaretY) and (Col >= Incs[I].Column) and
+       (Col <= Incs[I].Column + Incs[I].Size) then
+    begin
+      Target := IncludedPath(Doc.FileName, Incs[I].Name);
+      if Target <> '' then
+        Target := ExpandFileNameUTF8(Target);
+      if (Target = '') or not FileExistsUTF8(Target) then
+        StatusBar1.Panels[3].Text := Format('%s is not there', [Incs[I].Name])
+      else
+        GotoSource(Target, 1);
+      Exit;
+    end;
 
   if InLiteralOrComment(Line, Col) then
   begin
@@ -3182,7 +3281,8 @@ begin
     pane's copy is up to one debounce old, and a jump a quarter of a second
     stale lands a few lines off while looking exactly like a jump that is right.
     One keypress, one pass over the buffer. }
-  Funcs := ScanOutline(Doc.Edit.Lines);
+  Files := ScanProgram(Doc.FileName, Doc.Edit.Lines, @OpenText);
+  Funcs := Files[0].Funcs;
 
   { IS THE CARET ON THE DEFINITION ITSELF? Answering "no definition found" with
     the caret sitting on the name in `function pick()` is how somebody decides
@@ -3199,7 +3299,8 @@ begin
     by name AND count: with `function len(a, b)` in the file, `len("abcd")` runs
     the BUILT-IN and prints 4. Measured. -1 means the site does not say, and
     then any arity will do. }
-  Args := CallArgCount(Line, Start + Length(Nm));
+  Extra := LogicalLine(Doc.Edit.Lines, Doc.Edit.CaretY, Start + Length(Nm), At);
+  Args := CallArgCount(Extra, At);
 
   { A NAME THAT IS NOT A CALL AND IS THIS FUNCTION'S OWN PARAMETER IS A
     VARIABLE, whatever else the file defines. `function g(n)` with a
@@ -3229,6 +3330,25 @@ begin
     Exit;
   end;
 
+  { AND THEN THE FILES IT INCLUDES, whose routines are this program's as much. }
+  if FindInProgram(Files, Nm, Args, I, Idx) then
+  begin
+    Extra := Format('%s is defined on line %d of %s', [Files[I].Funcs[Idx].Display,
+      Files[I].Funcs[Idx].Line, ExtractFileName(Files[I].Path)]);
+    GotoSource(Files[I].Path, Files[I].Funcs[Idx].Line, Files[I].Funcs[Idx].Column);
+    StatusBar1.Panels[3].Text := Extra;
+    Exit;
+  end;
+
+  { From here on it is about why not, and of every file. }
+  All := nil;
+  for I := 0 to High(Files) do
+    for J := 0 to High(Files[I].Funcs) do
+    begin
+      SetLength(All, Length(All) + 1);
+      All[High(All)] := Files[I].Funcs[J];
+    end;
+  Funcs := All;
   Defined := CountOutlineFunc(Funcs, Nm);
 
   { THE KEYWORD TEST COMES FIRST because a few words are both. `error` is a
@@ -3256,7 +3376,7 @@ begin
     end;
     Extra := '';
     if Defined > 0 then
-      Extra := Format(' -- the %s in this file takes %s', [Nm, OutlineArities(Funcs, Nm)]);
+      Extra := Format(' -- the %s of this program takes %s', [Nm, OutlineArities(Funcs, Nm)]);
     StatusBar1.Panels[3].Text :=
       Format('%s is a %s built-in%s', [Nm, TierName, Extra]);
     { THE ONE DIALOG THIS ACTION MAY OPEN, and only over a CALL. A bare mention
@@ -3289,10 +3409,10 @@ begin
       and stopping is worse than not saying it. }
     if Extra = '' then
       StatusBar1.Panels[3].Text := Format(
-        'the %s in this file has no parameter list yet', [Nm])
+        'the %s of this program has no parameter list yet', [Nm])
     else
       StatusBar1.Panels[3].Text := Format(
-        'no %s taking %d argument(s) in this file -- it is defined taking %s',
+        'no %s taking %d argument(s) in this program -- it is defined taking %s',
         [Nm, Args, Extra]);
     Exit;
   end;
@@ -3609,7 +3729,9 @@ var
   Doc: TEditorDoc;
   Path: String;
   Items: TBreakpointItems;
-  Port: Integer;
+  Files: TProgramFiles;
+  Other: TEditorDoc;
+  Port, I, Marks: Integer;
 begin
   Result := False;
   if not RequireHost then
@@ -3630,12 +3752,28 @@ begin
     program with no marks runs to completion and is indistinguishable from Run --
     the user pressed the debug button and watched nothing happen. With a mark,
     entry would be a stop they did not ask for. }
-  Port := FDebug.BeginListen(Path, Items, Length(Items) = 0);
+  Files := ScanProgram(Path, nil, nil);
+  Marks := Length(Items);
+  for I := 1 to High(Files) do
+  begin
+    Other := DocByPath(Files[I].Path);
+    if Other <> nil then
+      Inc(Marks, Other.BreakpointCount);
+  end;
+  Port := FDebug.BeginListen(Path, Items, Marks = 0);
   if Port = 0 then
   begin
     MessageDlg('PhosphorIDE',
       'Could not open a local socket for the debugger.', mtError, [mbOK], 0);
     Exit;
+  end;
+
+  { AND THE MARKS IN THE FILES IT INCLUDES, each under the name the host has for it. }
+  for I := 1 to High(Files) do
+  begin
+    Other := DocByPath(Files[I].Path);
+    if (Other <> nil) and (Other.BreakpointCount > 0) then
+      FDebug.AlsoStopIn(Files[I].Shown, Other.BreakpointSet.ToItems);
   end;
 
   { The session listens; THIS spawns. Through TPhosphorRunner like everything
@@ -3651,6 +3789,7 @@ begin
 
   FDebugLive := True;
   FDebugPath := Path;
+  FStopPath := '';
   FDebugLine := 0;
   FVarShown := False;
   FDebugTerminal := False;
@@ -3676,14 +3815,14 @@ begin
   FDebugTimer.Enabled := False;
   FDebugLine := 0;
   FDebugPath := '';
+  FStopPath := '';
   { The values were true at a moment that has passed. Leaving them on screen after
     the program is gone is the same defect as the stale hint on an action. }
   ClearVariables;
   TabVariables.Caption := 'Variables';
   ClearStack;
   FStackLineNoted := False;
-  FInstalledPath := '';
-  FInstalledLines := nil;
+  SetLength(FInstalled, 0);
   if AWhy <> '' then
     AddOutput('> ' + AWhy);
   RepaintEditors;
@@ -3756,6 +3895,8 @@ end;
 
 procedure TFrmMain.DebugStopped(Sender: TObject; const APath: String;
   ALine: Integer; AReason: TPdbpStopReason; const AText: String);
+var
+  Where: String;
 begin
   { AN EXCEPTION STOP IS TERMINAL AND READ-ONLY. The program is finished; the
     engine has stopped to show where, not to be told what to do next, so Continue
@@ -3774,21 +3915,22 @@ begin
   { The host echoes the path it was LAUNCHED with, and the editor already keeps
     that in FRunPath for exactly this reason -- resolving the echo against a
     working directory would be a second way to be wrong about the same file. }
-  if FRunPath <> '' then
-    FDebugPath := FRunPath
+  FStopPath := SourcePath(APath);
+  if CompareFilenames(FStopPath, FDebugPath) = 0 then
+    Where := ''
   else
-    FDebugPath := APath;
+    Where := ' of ' + ExtractFileName(FStopPath);
 
   { The engine's own words go on the SAME line as the stop, not on one of their
     own. The host also writes `phosphor: file:line: division by zero` to stderr,
     which the Problems pane already parses, so a second full-width line saying
     only `> division by zero` was the same fact twice in two shapes. }
   if AText <> '' then
-    AddOutput(Format('> stopped at line %d (%s): %s',
-      [ALine, PdbpStopReasonName(AReason), AText]))
+    AddOutput(Format('> stopped at line %d%s (%s): %s',
+      [ALine, Where, PdbpStopReasonName(AReason), AText]))
   else
-    AddOutput(Format('> stopped at line %d (%s)',
-      [ALine, PdbpStopReasonName(AReason)]));
+    AddOutput(Format('> stopped at line %d%s (%s)',
+      [ALine, Where, PdbpStopReasonName(AReason)]));
 
   { THE STACK FIRST, then frame 0's variables. Both answers carry what they are
     about, so the order on the wire does not matter -- but the stack arriving
@@ -3806,7 +3948,7 @@ begin
     PagesOutput.ActivePage := TabVariables;
   end;
 
-  GotoSource(FDebugPath, ALine);
+  GotoSource(FStopPath, ALine);
   RepaintEditors;
   RefreshDebugActions;
   RefreshStatus;
@@ -3833,21 +3975,30 @@ procedure TFrmMain.DebugLinesInstalled(Sender: TObject; const APath: String;
 var
   Doc: TEditorDoc;
   I: Integer;
-  Dead: String;
+  Dead, Path: String;
   Msg: TPhosphorMessage;
 begin
   { A line with no executable statement on it -- a blank, a comment, an `endif`,
     an `endfunction` -- comes back ABSENT, and that absence is the only
     verified/unverified marker the protocol has. }
-  FInstalledPath := APath;
-  FInstalledLines := AInstalled;
+  Path := SourcePath(APath);
+  I := High(FInstalled);
+  while (I >= 0) and (CompareFilenames(FInstalled[I].Path, Path) <> 0) do
+    Dec(I);
+  if I < 0 then
+  begin
+    I := Length(FInstalled);
+    SetLength(FInstalled, I + 1);
+    FInstalled[I].Path := Path;
+  end;
+  FInstalled[I].Lines := AInstalled;
 
   { The document the PATH names, not whichever tab happens to be active. The user
     is free to switch tabs between pressing Debug and the answer arriving, and
     counting one file's breakpoints against another file's installed set is a
     wrong answer that looks like a right one. }
-  Doc := DocByPath(APath);
-  if Doc = nil then
+  Doc := DocByPath(Path);
+  if (Doc = nil) and (CompareFilenames(Path, FDebugPath) = 0) then
     Doc := ActiveDoc;
   RepaintEditors;
   if Doc = nil then
@@ -3886,7 +4037,7 @@ begin
       'breakpoint will stop on every pass', [ARejected[I].Condition,
       ARejected[I].ErrorText]);
     Msg.Raw := Msg.Text;
-    AddProblem(Msg, APath);
+    AddProblem(Msg, Path);
     Doc.BreakpointSet.SetCondition(ARejected[I].Line, '');
   end;
   if Length(ARejected) > 0 then
@@ -3900,6 +4051,8 @@ begin
 end;
 
 procedure TFrmMain.SyncBreakpoints(ADoc: TEditorDoc);
+var
+  I: Integer;
 begin
   { A BREAKPOINT SET DURING A SESSION IS THE NORMAL CASE, not an exotic one: the
     user runs, stops somewhere, reads the code and marks the line they now want.
@@ -3909,15 +4062,16 @@ begin
     straight past it. The same defect as TrackEdit having no caller, and found
     the same way.
 
-    Only for the file being debugged: a mark in another tab belongs to a program
-    that is not running, and sending it under the debuggee's path would arm a
-    line number against the wrong source. }
+    Only for the files of the program being debugged: a mark in another tab belongs
+    to a program that is not running, and sending it under the debuggee's path would
+    arm a line number against the wrong source. }
   if (not FDebugLive) or (ADoc = nil) or (FDebugPath = '') then
     Exit;
-  if CompareFilenames(ADoc.FullDisplayName, FDebugPath) <> 0 then
-    Exit;
-
-  FDebug.SetBreakpoints(FDebugPath, ADoc.BreakpointSet.ToItems);
+  I := FileInProgram(FRunFiles, ADoc.FullDisplayName);
+  if I > 0 then
+    FDebug.SetBreakpoints(FRunFiles[I].Shown, ADoc.BreakpointSet.ToItems)
+  else if CompareFilenames(ADoc.FullDisplayName, FDebugPath) = 0 then
+    FDebug.SetBreakpoints(FDebugPath, ADoc.BreakpointSet.ToItems);
 end;
 
 function TFrmMain.DocByPath(const APath: String): TEditorDoc;
@@ -3934,21 +4088,73 @@ end;
 
 function TFrmMain.BreakpointIsArmed(ADoc: TEditorDoc; ALine: Integer): Boolean;
 var
-  I: Integer;
+  I, J: Integer;
 begin
   { UNKNOWN IS NOT DEAD. Outside a session, and for any file the host has not
     reported on, nothing is known about which lines can be stopped at -- so the
     mark is drawn as the user meant it. Painting every breakpoint inert whenever
     the answer is missing would be a confident claim built on no information. }
   Result := True;
-  if (Length(FInstalledLines) = 0) or (ADoc = nil) then
+  if ADoc = nil then
     Exit;
-  if CompareFilenames(ADoc.FullDisplayName, FInstalledPath) <> 0 then
-    Exit;
-  for I := 0 to High(FInstalledLines) do
-    if FInstalledLines[I] = ALine then
-      Exit(True);
-  Result := False;
+  for I := 0 to High(FInstalled) do
+    if CompareFilenames(ADoc.FullDisplayName, FInstalled[I].Path) = 0 then
+    begin
+      { AN EMPTY ANSWER IS AN ANSWER: nothing asked for in this file can stop. }
+      for J := 0 to High(FInstalled[I].Lines) do
+        if FInstalled[I].Lines[J] = ALine then
+          Exit(True);
+      Exit(False);
+    end;
+end;
+
+function TFrmMain.OpenText(const APath: String; ALines: TStrings): Boolean;
+var
+  Doc: TEditorDoc;
+begin
+  Doc := DocByPath(APath);
+  Result := Doc <> nil;
+  if Result then
+    ALines.Assign(Doc.Edit.Lines);
+end;
+
+{ THE FILE THE HOST MEANS. The program is named with the path it was given, which this
+  editor keeps; a file it includes is that path's directory and the name in the
+  `include`, where a `..` may stand -- and a tab is found by comparing paths. }
+function TFrmMain.SourcePath(const APath: String): String;
+begin
+  if (APath = '') or (APath = FRunPath) then
+    Result := FRunPath
+  else
+    Result := ExpandFileNameUTF8(APath);
+end;
+
+{ What a program may write by name at this line, apart from the language: its routines
+  and makers, and what the header around the caret declares. }
+function TFrmMain.OwnNames(ALine: Integer): TStringArray;
+var
+  I, J: Integer;
+  L: TStringList;
+begin
+  Result := nil;
+  L := TStringList.Create;
+  try
+    L.Delimiter := ',';
+    I := FuncAtLine(FOutline, ALine);
+    if (I >= 0) and (FOutline[I].Kind <> okType) then
+      L.DelimitedText := FOutline[I].Names + ',' + FOutline[I].Locals;
+    for I := 0 to High(FProgram) do
+      for J := 0 to High(FProgram[I].Funcs) do
+        if FProgram[I].Funcs[J].Kind = okType then
+          L.Add(FProgram[I].Funcs[J].Display + '@')
+        else
+          L.Add(FProgram[I].Funcs[J].Display);
+    SetLength(Result, L.Count);
+    for I := 0 to L.Count - 1 do
+      Result[I] := L[I];
+  finally
+    L.Free;
+  end;
 end;
 
 procedure TFrmMain.ClearVariables;
@@ -4080,7 +4286,7 @@ begin
     program is not. The pane's hint says why, and so does one line of output. }
   if FStackFrames[Item.Index].Line <= 0 then
     Exit;
-  GotoSource(FStackFrames[Item.Index].Path, FStackFrames[Item.Index].Line);
+  GotoSource(SourcePath(FStackFrames[Item.Index].Path), FStackFrames[Item.Index].Line);
 end;
 
 procedure TFrmMain.DebugVariables(Sender: TObject; AFrame: Integer;
@@ -4349,8 +4555,8 @@ var
     never been seen because a hint is up only while you are typing INSIDE a call,
     and nobody reads the title bar then. RefreshStatus owns the caption; nothing
     else in this unit may assign to it. }
-  CallName, Body: String;
-  Arg, I: Integer;
+  CallName, Body, Line: String;
+  Arg, I, J, At: Integer;
   Sigs: TPhosphorWordList;
   R: TRect;
   P: TPoint;
@@ -4364,29 +4570,52 @@ begin
 
   { The same byte-versus-display column as ActCompleteExecute, and the same
     fix: LineText is bytes, so the column that indexes it is LogicalCaretXY.X. }
-  if not CallAtCaret(Doc.Edit.LineText, Doc.Edit.LogicalCaretXY.X,
-                     CallName, Arg) then
+  { THE LINE AS THE LANGUAGE READS IT, because a call may be written over several.
+    What is in a comment is decided on the line itself: LogicalLine has none left. }
+  Line := LogicalLine(Doc.Edit.Lines, Doc.Edit.LogicalCaretXY.Y,
+                      Doc.Edit.LogicalCaretXY.X, At);
+  if InLiteralOrComment(Doc.Edit.LineText, Doc.Edit.LogicalCaretXY.X) or
+     not CallAtCaret(Line, At, CallName, Arg) then
   begin
     HideSignatureHint;
     Exit;
   end;
+
+  { THE PROGRAM'S OWN FIRST, with the names and the values they were declared with.
+    Not over the header itself, where the name is being given and not called. }
+  Body := '';
+  for I := 0 to High(FProgram) do
+    for J := 0 to High(FProgram[I].Funcs) do
+    begin
+      if FProgram[I].Funcs[J].Name <> CallName then
+        Continue;
+      if (I = 0) and (FProgram[I].Funcs[J].Line = Doc.Edit.CaretY) then
+      begin
+        HideSignatureHint;
+        Exit;
+      end;
+      Line := FuncSignature(FProgram[I].Funcs[J], Arg);
+      if Line = '' then
+        Continue;
+      if Body <> '' then
+        Body := Body + LineEnding;
+      Body := Body + Line;
+    end;
 
   { NOTHING KNOWN IS NOT AN EMPTY SIGNATURE, and the difference is why this asks
     for the length rather than for the first row. A name whose arities are built
-    at run time, one of the four compiler special forms, or a user's own
-    function: all three come back with no rows, and the honest hint for all three
-    is no hint. }
+    at run time and one of the four compiler special forms both come back with no
+    rows, and the honest hint for both is no hint. }
   Sigs := PhosphorSignatures(CallName);
-  if Length(Sigs) = 0 then
+  if (Length(Sigs) = 0) and (Body = '') then
   begin
     HideSignatureHint;
     Exit;
   end;
 
-  Body := '';
   for I := 0 to High(Sigs) do
   begin
-    if I > 0 then
+    if Body <> '' then
       Body := Body + LineEnding;
     Body := Body + SignatureText(CallName, Sigs[I], Arg);
   end;
@@ -4424,7 +4653,7 @@ begin
     Painting the mark on top would freeze the cursor at the first breakpoint for
     the rest of the session. }
   if (FDebugLine = ALine) and (FDebugLine > 0) and
-     (CompareFilenames(Doc.FullDisplayName, FDebugPath) = 0) then
+     (CompareFilenames(Doc.FullDisplayName, FStopPath) = 0) then
   begin
     ASpecial := True;
     AMarkup.Background := clNavy;
