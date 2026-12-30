@@ -109,7 +109,7 @@ resourcestring
   SNoKey = '%s runs in this computer and takes no key.';
   SAsking = 'Asking %s...';
   SPrices = '%d models. The prices are in US$ for a million tokens, in and out.';
-  SNoneHere = 'Ollama has no model here that can call tools.';
+  SNoneHere = 'Ollama has no model that runs in this computer and can call tools.';
   SNotKey = 'This does not look like a key of %s, which begins with %s.';
   SOtherKey = 'This is a key of %s, and not of %s.';
   SNoRing = 'The key could not be kept in the keyring of this computer:'#10'%s'#10#10 +
@@ -368,8 +368,12 @@ begin
   if FLoader = nil then
     Exit;
   FLoader.Give_Up;
-  FLoader.WaitFor;
-  FreeAndNil(FLoader);
+  { It may be looking for a name in the network, which nothing stops: it ends alone. }
+  if FLoader.Finished then
+    FLoader.Free
+  else
+    FLoader.FreeOnTerminate := True;
+  FLoader := nil;
 end;
 
 function TFrmAiSettings.Kind: TServiceKind;

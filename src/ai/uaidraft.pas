@@ -94,6 +94,7 @@ type
     function Shown(const AFull: String): String;
     function IndexOf(const AFull: String): Integer;
     function Find(const APath: String): Integer;
+    function FindAny(const APath: String): Integer;
     procedure Take(AIndex: Integer; const AText: String; var ASaid: String);
     procedure SetRoot(const AFiles: TAiSources);
     procedure MustAsk(const APath: String);
@@ -114,7 +115,8 @@ type
     { The person said yes to what an EAiAsk asked. }
     procedure Permit(const APath: String);
     function Changes: TAiChanges;
-    { The change is in the program now, or is not anymore. }
+    { The change is in the program now, or is not anymore. For these three the path may be
+      the whole one too, which is the same when the root moves. }
     procedure Accepted(const APath: String);
     procedure Undone(const APath, AOld: String; ACreated: Boolean);
     procedure Discard(const APath: String);
@@ -136,16 +138,18 @@ type
 
 { '' when the assistant may have a file with this path. }
 function PathDefect(const APath: String): String;
+{ A text of another encoding would go in a request that no service reads. }
+function IsUtf8(const AText: String): Boolean;
 { A name of something that is never asked for, read or copied. }
 function IsPrivateName(const AName: String): Boolean;
-{ Applies to ATheirs what changed from ABase to AMine. False when both changed the same
-  part. The lines end with #10. }
+{ Both the changes from ABase to AMine and the ones to ATheirs. False when both changed the
+  same part: there, and only there, AMerged has what AMine has. The lines end with #10. }
 function MergeTexts(const ABase, AMine, ATheirs: String; out AMerged: String): Boolean;
 
 implementation
 
 uses
-  StrUtils, LazFileUtils, uphosphorlang, uphosphoroutline, uphosphorprogram, utextfile;
+  StrUtils, LazFileUtils, LazUTF8, uaidiff, uphosphorlang, uphosphoroutline, uphosphorprogram, utextfile;
 
 const
   TextKinds: array[0..13] of String = ('.bas', '.txt', '.csv', '.tsv', '.json', '.md',
@@ -332,65 +336,120 @@ begin
   Result := Pos(#0, AText) > 0;
 end;
 
+function IsUtf8(const AText: String): Boolean;
+begin
+  Result := (AText = '') or (FindInvalidUTF8Codepoint(PChar(AText), Length(AText)) < 0);
+end;
+
 function MergeTexts(const ABase, AMine, ATheirs: String; out AMerged: String): Boolean;
 var
-  B, M, T: TStringArray;
-  MHead, MTail, THead, TTail: Integer;
+  B, M, T, L: TStringArray;
+  Mine, Theirs: TDiffParts;
+  N, At, First, Last, I, K, IFrom, KFrom: Integer;
+  Ours, Other: String;
 
-  procedure Around(const A: TStringArray; out AHead, ATail: Integer);
-  var
-    Most: Integer;
+  procedure Put(const ALine: String);
   begin
-    Most := Length(A);
-    if Length(B) < Most then
-      Most := Length(B);
-    AHead := 0;
-    while (AHead < Most) and (A[AHead] = B[AHead]) do
-      Inc(AHead);
-    ATail := 0;
-    while (ATail < Most - AHead) and (A[High(A) - ATail] = B[High(B) - ATail]) do
-      Inc(ATail);
+    if N = Length(L) then
+      SetLength(L, N * 2 + 64);
+    L[N] := ALine;
+    Inc(N);
   end;
 
-  { AMerged gets AHead lines of AFirst, and the rest of ASecond without its first ones. }
-  procedure Join(const AFirst, ASecond: TStringArray; AHead, ASkip: Integer);
+  { The lines First..Last - 1 of the base, as the changes AFrom..ATill - 1 leave them. }
+  procedure Side(const AParts: TDiffParts; const ANew: TStringArray; AFrom, ATill: Integer);
   var
-    L: TStringArray;
-    I: Integer;
+    P, Q, X: Integer;
   begin
-    L := nil;
-    SetLength(L, AHead + Length(ASecond) - ASkip);
-    for I := 0 to AHead - 1 do
-      L[I] := AFirst[I];
-    for I := ASkip to High(ASecond) do
-      L[AHead + I - ASkip] := ASecond[I];
-    AMerged := String.Join(#10, L);
+    X := First;
+    for P := AFrom to ATill - 1 do
+    begin
+      for Q := X to AParts[P].OldFirst - 1 do
+        Put(B[Q]);
+      for Q := AParts[P].NewFirst to AParts[P].NewFirst + AParts[P].NewCount - 1 do
+        Put(ANew[Q]);
+      X := AParts[P].OldFirst + AParts[P].OldCount;
+    end;
+    for Q := X to Last - 1 do
+      Put(B[Q]);
   end;
 
+  function Taken(AFrom: Integer): String;
+  var
+    Q: Integer;
+  begin
+    Result := '';
+    for Q := AFrom to N - 1 do
+      Result := Result + L[Q] + #10;
+  end;
+
+  { Takes in the next change when it touches what is there: a line that nobody changed has
+    to be between the two. }
+  function Grow(const AParts: TDiffParts; var AIndex: Integer): Boolean;
+  begin
+    Result := (AIndex < Length(AParts)) and (AParts[AIndex].OldFirst <= Last);
+    if not Result then
+      Exit;
+    if AParts[AIndex].OldFirst + AParts[AIndex].OldCount > Last then
+      Last := AParts[AIndex].OldFirst + AParts[AIndex].OldCount;
+    Inc(AIndex);
+  end;
+
+var
+  Was: Integer;
 begin
+  Result := True;
   AMerged := AMine;
   if (ATheirs = ABase) or (ATheirs = AMine) then
-    Exit(True);
+    Exit;
   if AMine = ABase then
   begin
     AMerged := ATheirs;
-    Exit(True);
+    Exit;
   end;
   B := ABase.Split([#10]);
   M := AMine.Split([#10]);
   T := ATheirs.Split([#10]);
-  Around(M, MHead, MTail);
-  Around(T, THead, TTail);
-  { A line that nobody changed has to be between the two changes. }
-  Result := True;
-  if Length(B) - MTail < THead then
-    { Mine is before: all of mine up to where its end is the same as the base, and then
-      theirs. }
-    Join(M, T, Length(M) - MTail, Length(B) - MTail)
-  else if Length(B) - TTail < MHead then
-    Join(T, M, Length(T) - TTail, Length(B) - TTail)
-  else
-    Result := False;
+  Mine := DiffOf(B, M);
+  Theirs := DiffOf(B, T);
+  L := nil;
+  N := 0;
+  At := 0;
+  I := 0;
+  K := 0;
+  while (I < Length(Mine)) or (K < Length(Theirs)) do
+  begin
+    if (K >= Length(Theirs)) or
+      ((I < Length(Mine)) and (Mine[I].OldFirst <= Theirs[K].OldFirst)) then
+      First := Mine[I].OldFirst
+    else
+      First := Theirs[K].OldFirst;
+    Last := First;
+    IFrom := I;
+    KFrom := K;
+    while Grow(Mine, I) or Grow(Theirs, K) do ;
+    for Was := At to First - 1 do
+      Put(B[Was]);
+    At := Last;
+    Was := N;
+    if I = IFrom then
+      Side(Theirs, T, KFrom, K)
+    else if K = KFrom then
+      Side(Mine, M, IFrom, I)
+    else
+    begin
+      Side(Theirs, T, KFrom, K);
+      Other := Taken(Was);
+      N := Was;
+      Side(Mine, M, IFrom, I);
+      Ours := Taken(Was);
+      Result := Result and (Ours = Other);
+    end;
+  end;
+  for Was := At to High(B) do
+    Put(B[Was]);
+  SetLength(L, N);
+  AMerged := String.Join(#10, L);
 end;
 
 { ---- the draft ---- }
@@ -436,6 +495,13 @@ begin
     if CompareFilenames(Shown(FItems[Result].Full), APath) = 0 then
       Exit;
   Result := -1;
+end;
+
+function TAiDraft.FindAny(const APath: String): Integer;
+begin
+  Result := Find(APath);
+  if (Result < 0) and FilenameIsAbsolute(APath) then
+    Result := IndexOf(Plain(APath));
 end;
 
 procedure TAiDraft.SetRoot(const AFiles: TAiSources);
@@ -496,7 +562,8 @@ begin
     else
     begin
       FItems[AIndex].Moved := True;
-      ASaid := ASaid + '- ' + Name + ' was changed by the person in the same part that you changed, and your version does not have what they wrote'#10;
+      FItems[AIndex].Now := Both;
+      ASaid := ASaid + '- ' + Name + ' was changed by the person in the same part that you changed, and your version does not have what they wrote there'#10;
     end;
     FItems[AIndex].Base := Text;
   end;
@@ -545,7 +612,7 @@ begin
       FItems[K].ReadOnly := (FRoot <> '') and not IsInside(FRoot, Path);
       { What has a private name is of the program, and still its text is not taken. }
       FItems[K].Unread := AFiles[I].Unread or (Length(AFiles[I].Text) > MostText) or
-        LooksBinary(AFiles[I].Text) or ((I > 0) and IsPrivateName(ExtractFileName(Path)));
+        LooksBinary(AFiles[I].Text) or not IsUtf8(AFiles[I].Text) or ((I > 0) and IsPrivateName(ExtractFileName(Path)));
       if FItems[K].Unread then
         FItems[K].ReadOnly := True
       else if Fresh then
@@ -568,19 +635,28 @@ begin
 
     { What the AI knows and is not of the program: its own, and what was allowed. }
     for I := High(FItems) downto 0 do
-      if not Known[I] and FItems[I].Exists and not FItems[I].Data then
-        if FItems[I].Unread or FItems[I].ReadOnly then
-          System.Delete(FItems, I, 1)
-        else if FReader(FItems[I].Full, Text) then
-          Take(I, Text, Result)
-        else
+      if Known[I] or not FItems[I].Exists then
+        Continue
+      else if FItems[I].Data then
+      begin
+        if not FileExistsUTF8(FItems[I].Full) then
         begin
-          Result := Result + '- ' + Shown(FItems[I].Full) + ' was deleted by the person'#10;
-          if FItems[I].Now = FItems[I].Base then
-            System.Delete(FItems, I, 1)
-          else
-            FItems[I].Exists := False;
+          Result := Result + '- ' + Shown(FItems[I].Full) + ' is not there anymore'#10;
+          System.Delete(FItems, I, 1);
         end;
+      end
+      else if FItems[I].Unread or FItems[I].ReadOnly then
+        System.Delete(FItems, I, 1)
+      else if FReader(FItems[I].Full, Text) then
+        Take(I, Text, Result)
+      else
+      begin
+        Result := Result + '- ' + Shown(FItems[I].Full) + ' was deleted by the person'#10;
+        if FItems[I].Now = FItems[I].Base then
+          System.Delete(FItems, I, 1)
+        else
+          FItems[I].Exists := False;
+      end;
   finally
     FLock.Leave;
   end;
@@ -653,7 +729,7 @@ begin
     if FItems[I].Unread then
       raise EAiDraft.Create(APath + ' is included by the program, and its text is not available');
     if FItems[I].Data then
-      raise EAiDraft.Create(APath + ' is not a text. The program can open it when it runs');
+      raise EAiDraft.Create(APath + ' is not a text in UTF-8. The program can open it when it runs');
     Result := FItems[I].Now;
   finally
     FLock.Leave;
@@ -749,7 +825,7 @@ begin
     T := Default(TItem);
     T.Full := Full(APath);
     T.Exists := True;
-    T.Data := LooksBinary(Text) or (Length(Text) > MostText);
+    T.Data := LooksBinary(Text) or (Length(Text) > MostText) or not IsUtf8(Text);
     if not T.Data then
     begin
       T.Base := OneEnding(Text);
@@ -796,7 +872,7 @@ var
 begin
   FLock.Enter;
   try
-    I := Find(APath);
+    I := FindAny(APath);
     if I < 0 then
       Exit;
     FItems[I].Exists := True;
@@ -813,7 +889,7 @@ var
 begin
   FLock.Enter;
   try
-    I := Find(APath);
+    I := FindAny(APath);
     if I < 0 then
       Exit;
     FItems[I].Exists := not ACreated;
@@ -829,7 +905,7 @@ var
 begin
   FLock.Enter;
   try
-    I := Find(APath);
+    I := FindAny(APath);
     if I < 0 then
       Exit;
     FItems[I].Moved := False;

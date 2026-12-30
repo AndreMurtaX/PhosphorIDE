@@ -1158,7 +1158,7 @@ begin
     Idx := FDocs.IndexOf(Pristine);
     if Idx >= 0 then
     begin
-      FAssistant.DocClosed(Pristine);
+      FAssistant.DocReplaced(Pristine, Doc);
       FDocs.Delete(Idx);
       Pristine.Free;
       PagesEditors.Pages[Idx].Free;

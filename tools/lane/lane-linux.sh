@@ -295,6 +295,12 @@ disk() {
     FAILURES=$((FAILURES + 1))
 }
 
+# `beside <name> <needle>` -- `disk` of a file that stands beside the fixture.
+beside() {
+    local fixture="$(dirname "$fixture")/$1"
+    disk "$2" yes
+}
+
 # `dump` -- PRINT EVERY SHOWING CONTROL, for writing a case rather than running
 # one. The counterpart of the Windows driver's `memo`, and wider: that one prints
 # the Output pane, this prints anything with text on it. It asserts NOTHING and
@@ -384,6 +390,7 @@ while IFS= read -r line; do
         press\ *) flush; press "${line#press }" ;;
         disk\ *) flush; disk "${line#disk }" yes ;;
         nodisk\ *) flush; disk "${line#nodisk }" no ;;
+        beside\ *) flush; rest="${line#beside }"; beside "${rest%% *}" "${rest#* }" ;;
         dump) flush; dump ;;
         unassertable\ *) flush; unassertable "${line#unassertable }" ;;
         drag\ *) flush; drag ${line#drag } ;;

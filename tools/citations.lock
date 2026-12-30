@@ -50,9 +50,9 @@ src/core/uphosphorrun.pas:776-776	f0382eb16a57082c	procedure TPhosphorRunner.Sen
 src/core/uphosphorrun.pas:81-108	c4da38090a6b309c	protected
 src/core/uphosphorsettings.pas:335-335	88cdc9163b319b41	if CompareFilenames(FRecent[I], APath) = 0 then
 src/core/usynphosphor.pas:26-33	8b8687d3ea23a45b	WHAT IT DELIBERATELY GETS WRONG. Phosphor's lexer has NO keyword table -- every
+src/phosphoride.lpr:107-108	4676b961ee761e29	A hand-written .lfm that names a component the .pas does not publish streams
 src/phosphoride.lpr:5-10	b8f150e9ccef2120	This program never links the Phosphor engine. It edits text and it spawns the
-src/phosphoride.lpr:723-723	b0d7362318c9e966	Application.Scaled := True;
-src/phosphoride.lpr:92-93	4676b961ee761e29	A hand-written .lfm that names a component the .pas does not publish streams
+src/phosphoride.lpr:738-738	b0d7362318c9e966	Application.Scaled := True;
 src/umainform.pas:1125-1125	e7feaeba2ef95681	if (not Doc.IsUntitled) and (CompareFilenames(Doc.FileName, Full) = 0) then
 src/umainform.pas:1132-1132	3cad279a8445c86c	end;
 src/umainform.pas:1171-1171	c467b620cd99dff4	RefreshStatus;

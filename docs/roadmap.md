@@ -808,7 +808,7 @@ which is why it is a good thing to pick up when something else is blocked.
 single-resolution image list is scaled by the widgetset, and the two widgetsets scale
 differently -- one gives a blurred mark and the other gives a missing one, and neither is a
 build failure, so nobody finds out until a screenshot arrives from the other platform.
-`Application.Scaled` is `True` (`src/phosphoride.lpr:723`), so this is live on the first run
+`Application.Scaled` is `True` (`src/phosphoride.lpr:738`), so this is live on the first run
 on a high-DPI Windows machine.
 
 **Done when.** The toolbar renders sharp at 100% and 150% scaling on Windows and on gtk2;

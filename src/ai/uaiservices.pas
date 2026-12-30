@@ -302,6 +302,12 @@ begin
   end;
 end;
 
+function IsRemote(const Name: string): Boolean;
+begin
+  Result := (Pos(':cloud', LowerCase(Name)) > 0) or
+    ((Length(Name) > 6) and (LowerCase(Copy(Name, Length(Name) - 5, 6)) = '-cloud'));
+end;
+
 function OllamaModel(const Name, Json: string; out M: TModelInfo): Boolean;
 var
   O: TJSONObject;
@@ -312,7 +318,10 @@ begin
   M.Name := Name;
   O := Parsed(Json);
   try
-    Result := Has(Items(O, 'capabilities'), 'tools');
+    { Ollama also lists models that run in its own servers. The assistant says that nothing
+      leaves this computer, so those are not for it. }
+    Result := Has(Items(O, 'capabilities'), 'tools') and not IsRemote(Name) and
+      (Words(O, 'remote_host') = '') and (Words(O, 'remote_model') = '');
     M.Sees := Has(Items(O, 'capabilities'), 'vision');
   finally
     O.Free;
@@ -358,7 +367,8 @@ begin
       M.Output := O.Get('output', Double(-1));
       M.Sees := O.Get('sees', False);
       M.MostOut := Max(0, O.Get('most', 0));
-      Result := Result and GoodId(M.Id);
+      Result := Result and GoodId(M.Id) and
+        ((M.Service <> skOllama) or not IsRemote(M.Id));
     except
       { The person may have changed the file by hand. }
       on Exception do

@@ -69,6 +69,8 @@ type
     FFiles: Boolean;                   // something went with the request
     FSeen, FGood: Boolean;             // the draft as it is was looked at; and had no errors
     FNotes: String;                    // for the next request
+    FTold: String;                     // the notes that went with this one
+    FBefore: Integer;                  // the messages that were there before this one
     FAsked: String;                    // what the person is being asked for
     FAllowed: Boolean;
     FRefused: TStringList;             // asked in this request, and answered no
@@ -477,6 +479,8 @@ begin
   end;
   FreeAndNil(FThread);
   Changed := FDraft.Sync(AFiles);
+  FBefore := FMessages.Count;
+  FTold := FNotes + Changed;
   Words := '';
   if FMessages.Count = 0 then
     Words := '<files>'#10 + FDraft.Listing + '</files>'#10#10;
@@ -941,8 +945,10 @@ begin
     except
       on E: EAiDraft do
         Failed(E.Message);
-      on E: EAiRun do
-        Failed(E.Message);
+      { ANY OTHER TOO. A call without its answer is a conversation that the service refuses
+        for good: a file that another program held did it (2026-12-30). }
+      on E: Exception do
+        Failed('it failed: ' + E.Message);
     end;
   end;
 end;
@@ -956,6 +962,14 @@ var
 begin
   while FMessages.Count > ACount do
     FMessages.Delete(FMessages.Count - 1);
+  { What was said of the files went with the request, and is still so. }
+  FLock.Enter;
+  try
+    FNotes := FTold + FNotes;
+  finally
+    FLock.Leave;
+  end;
+  FTold := '';
   All := FDraft.Changes;
   for I := 0 to High(All) do
     Note('the draft has changes in ' + All[I].Path + ' that wait for the person: read it before you change it');
@@ -963,14 +977,12 @@ end;
 
 procedure TAiAssistant.Work;
 var
-  Before, Turn: Integer;
+  Turn: Integer;
   A: TAnswer;
   Results: TJSONArray;
   Good: Boolean;
   Words: String;
 begin
-  { What is there if the AI declines: without the request. }
-  Before := FMessages.Count - 1;
   try
     for Turn := 1 to MostTurns do
     begin
@@ -984,23 +996,25 @@ begin
       if A.Failure <> faNone then
       begin
         { What the service cannot read would stop every request after this one. }
-        Good := FFiles and (Turn = 1) and (A.Failure in [faOther, faTooLarge]);
+        Good := (A.Failure = faTooLarge) or
+          (FFiles and (Turn = 1) and (A.Failure = faOther));
         if Good then
-          ForgetFrom(Before);
+          ForgetFrom(FBefore);
         Finish(afFailed, A.Failure, A.Words, Good);
         Exit;
       end;
       if A.Reason = 'refusal' then
       begin
         A.Content.Free;
-        ForgetFrom(Before);
+        ForgetFrom(FBefore);
         Finish(afFailed, faRefused, SRefused, True);
         Exit;
       end;
       if A.Reason = 'model_context_window_exceeded' then
       begin
         A.Content.Free;
-        Finish(afFailed, faTooLarge, NoRoom(FWith.Model.Service));
+        ForgetFrom(FBefore);
+        Finish(afFailed, faTooLarge, NoRoom(FWith.Model.Service), True);
         Exit;
       end;
       if FWith.Model.Service <> skAnthropic then
@@ -1052,7 +1066,7 @@ begin
         try
           Words := Look(False, '', Good);
         except
-          on E: EAiDraft do
+          on E: Exception do
           begin
             Words := E.Message;
             Good := False;

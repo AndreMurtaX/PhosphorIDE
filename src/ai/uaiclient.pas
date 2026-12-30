@@ -139,14 +139,14 @@ resourcestring
   SCredit = 'The account of %s has no credit left, or its payment has a problem. Add credit at %s, and send it again.';
   SDenied = 'The account of %s does not allow this: %s';
   SModel = 'This model is not available to the account. Choose another one below.';
-  STooLarge = 'The request is too large for the service. Ask for a smaller change.';
+  STooLarge = 'The conversation is too large for the service, and your request came back. Accept what you want to keep, and begin another one with New.';
   STooMany = '%s asked to wait: too many requests in a short time. Send it again in a minute.';
   SSpending = 'The Anthropic account reached its spending limit. Raise it at platform.claude.com, in Limits, or wait for the next month.';
   SBusy = 'The service of %s is busy or has a problem now (%d). Nothing was lost: send it again in a few minutes.';
   SOther = '%s answered with an error (%d): %s';
   SItSaid = 'The reason, from %s';
   SOllamaClosed = 'Ollama did not answer in this computer: %s. Open Ollama, and send it again.';
-  SOllamaRoom = 'The conversation does not fit in the context of this model. Raise "Context length" in the settings of Ollama to 64k or more, or choose a model that takes more.';
+  SOllamaRoom = 'The conversation does not fit in the context of this model. Raise "Context length" in the settings of Ollama to 64k or more, choose a model that takes more, or begin another conversation with New.';
   SCut = 'the connection ended before the answer did';
   SNoWay = 'could not find %s';
   SNoConnection = 'could not connect to %s';

@@ -22,7 +22,8 @@ no keyring, it stays in the memory until the editor closes.
 To the service you chose, and to no other: your request, the program in the tab, the files
 it includes, what you attach, and what the program printed when it ran in the copy. The AI
 may ask for another file of the folder; you see its name, and it is read only if you allow
-it. Hidden files, keys and databases are not even asked for. With Ollama nothing leaves.
+it. Hidden files, keys and databases are not even asked for. With Ollama nothing leaves: the
+models that Ollama runs in its own servers are not offered here.
 
 ## A request
 
@@ -42,13 +43,19 @@ includes keeps the conversation of the program.
 You may type while the AI works. When you and it changed different parts of a file, both
 changes stay. When it was the same part, the row has **(!)** and accepting asks first.
 
+A program has to be in UTF-8. The assistant does not read a file in another encoding, and
+says so. When a conversation gets too large for the model, your request comes back to the
+box: accept what you want to keep, and begin another one with New.
+
 ## Accept, discard, undo
 
 See... shows the lines that come (`+`) and go (`-`). Accept puts the change in the editor
 and saves the file; a new file is created and opened. `Ctrl+Z` takes it back like anything
 you typed, and breakpoints stay on their lines. **Undo** takes back the whole set that was
 last accepted, in every file of it, and keeps what you typed in other parts since then. A
-file that the AI created and you changed is not removed.
+file that the AI created and you changed is not removed. What could not be taken back stays
+in the set, and Undo may be tried again. When another program wrote the file after it was
+opened here, Accept and Undo ask before they save over it.
 
 ## How the program runs
 

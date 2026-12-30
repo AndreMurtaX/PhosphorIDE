@@ -36,6 +36,12 @@ begin
   CheckEqInt('the models of this computer', 1, Length(Names));
   Check('one that calls tools', OllamaModel('a', '{"capabilities":["tools","vision"]}', M) and M.Sees);
   Check('and one that does not', not OllamaModel('a', '{"capabilities":["completion"]}', M));
+  Check('one that runs in the servers of Ollama is not of this computer',
+    not OllamaModel('a', '{"capabilities":["tools"],"remote_host":"https://ollama.com:443"}', M) and
+    not OllamaModel('a', '{"capabilities":["tools"],"remote_model":"a"}', M) and
+    not OllamaModel('a:120b-cloud', '{"capabilities":["tools"]}', M) and
+    not OllamaModel('a:cloud', '{"capabilities":["tools"]}', M));
+  Check('  nor is it read from the settings', not ModelFrom('{"service":"Ollama","id":"a:cloud"}', N));
 
   Check('a model is kept and read', ModelFrom(WordsOf(L[1]), N) and (N.Id = L[1].Id) and
     (N.Service = skOpenRouter) and (N.MostOut = 8000) and N.Sees);
@@ -281,13 +287,21 @@ begin
   Check('one beside the other', not MergeTexts('a'#10'b', 'A'#10'b', 'a'#10'B', M));
   Check('both the same', MergeTexts('a', 'b', 'b', M) and (M = 'b'));
   Check('two lines at the end', not MergeTexts('a', 'a'#10'x', 'a'#10'y', M));
+  Check('theirs between two of mine', MergeTexts('1'#10'2'#10'3'#10'4'#10'5', 'A'#10'2'#10'3'#10'4'#10'B',
+    '1'#10'2'#10'T'#10'4'#10'5', M) and (M = 'A'#10'2'#10'T'#10'4'#10'B'));
+  Check('one part of two is the same: the other is not lost', not MergeTexts(
+    '1'#10'2'#10'3'#10'4'#10'5', 'A'#10'2'#10'3'#10'4'#10'5', 'T'#10'2'#10'3'#10'4'#10'U', M) and
+    (M = 'A'#10'2'#10'3'#10'4'#10'U'));
+  Check('both made the same change, and one more', MergeTexts('1'#10'2'#10'3', 'X'#10'2'#10'3',
+    'X'#10'2'#10'Y', M) and (M = 'X'#10'2'#10'Y'));
+  Check('what is not UTF-8 is known', IsUtf8('a'#$C3#$A9) and IsUtf8('') and not IsUtf8('a'#$E9'b'));
 end;
 
 { Every way to change a few lines, by both: what the merge gives has each change, or it
   gives nothing. }
 procedure TestAiMergeAll;
 var
-  Base, Mine, Theirs, Both: String;
+  Base, Mine, Theirs, Both, Want, S, M, T: String;
   I, K: Integer;
   Good: Boolean;
 
@@ -313,6 +327,41 @@ begin
         Good := Good and (Abs(I - K) <= 1);
     end;
   Check('every pair of lines', Good);
+
+  { Many changes by each, never in lines that touch: all of them stay. }
+  Good := True;
+  RandSeed := 5;
+  for I := 1 to 2000 do
+  begin
+    Base := '';
+    Mine := '';
+    Theirs := '';
+    Want := '';
+    for K := 1 to 12 do
+    begin
+      S := Line(K) + #10;
+      Base := Base + S;
+      M := S;
+      T := S;
+      if not Odd(K) then
+        case Random(6) of
+          0: M := 'mine ' + S;
+          1: T := 'theirs ' + S;
+          2: M := '';
+          3: T := '';
+          4: M := S + 'after'#10;
+          5: ;
+        end;
+      Mine := Mine + M;
+      Theirs := Theirs + T;
+      if M <> S then
+        Want := Want + M
+      else
+        Want := Want + T;
+    end;
+    Good := Good and MergeTexts(Base, Mine, Theirs, Both) and (Both = Want);
+  end;
+  Check('2000 texts with many changes by both', Good);
 end;
 
 procedure TestAiDraft;
@@ -429,7 +478,7 @@ begin
     CheckEq('  and the file that was allowed', 'P'#0'NG', ReadWholeFile(Copy_ + 'picture.png'));
     Check('  and not the secret', not FileExists(Copy_ + 'secret.txt') and not FileExists(Copy_ + '.env'));
 
-    D.Accepted('game/new.bas');
+    D.Accepted(Home + 'game' + PathDelim + 'new.bas');
     CheckEqInt('accepted, it is not a change', 1, Length(D.Changes));
     D.Undone('game/new.bas', '', True);
     CheckEqInt('undone, it is one again', 2, Length(D.Changes));
@@ -454,6 +503,16 @@ begin
     CheckEq('once', '', D.Sync([Source(Mine, 'zz'#10'b'#10'c'#10'D'#10), Source(Lib, 'x = 1'#10)]));
     Check('  and the warning stays', D.Changes[0].Moved);
     D.Discard('game/main.bas');
+
+    WriteWholeFile(Home + 'old.txt', 'caf'#$E9);
+    D.Permit('old.txt');
+    Check('a text of another encoding does not go to the AI',
+      Pos('UTF-8', Try_('read', 'old.txt')) > 0);
+    DeleteFile(Home + 'old.txt');
+    Check('an allowed file that is gone leaves the draft', Pos('old.txt is not there',
+      D.Sync([Source(Mine, 'a'), Source(Lib, 'x = 1'#10)])) > 0);
+    D.Sync([Source(Mine, 'a'), Source(Lib, 'x = "caf'#$E9'"')]);
+    Check('nor does an included one', Pos('not available', Try_('read', 'lib/shapes.bas')) > 0);
 
     Group('uaidraft: programs that are only checked');
 
@@ -597,6 +656,7 @@ var
   Same: Boolean;
   Began: QWord;
   Model: TModelInfo;
+  Held: TFileStream;
 
   function LastResult: TJSONObject;
   var
@@ -712,6 +772,42 @@ begin
     T.Again([Answer([], 'refusal')]);
     CheckEq('a refusal gives the request back', 'usage end:afFailed back', T.Ask('Something'));
     CheckEqInt('  and it is not in the conversation', I, T.Messages);
+
+    { A call without its answer is a conversation that is refused for good. }
+    WriteWholeFile(Home + 'held.dat', 'x'#0'y');
+    T.Yes := True;
+    T.With_.Host := 'no-such-phosphor';
+    T.With_.Copies := Home + 'copies' + PathDelim;
+    T.Again([Answer([Use('a', 'read_file', '{"path":"held.dat"}')], 'tool_use'), Answer([Say('Data.')]),
+      Answer([Say('Data.')])]);
+    T.Ask('Look at the data');
+    Held := TFileStream.Create(Home + 'held.dat', fmOpenReadWrite or fmShareExclusive);
+    try
+      T.Again([Answer([Use('a', 'check_program', '{}')], 'tool_use'), Reply(529, '')]);
+      T.Ask('Check it');
+      Check('a file that another program holds: the call has its answer',
+        LastResult.Get('is_error', False) and (Pos('it failed', LastResult.Strings['content']) > 0));
+    finally
+      Held.Free;
+    end;
+    I := T.Messages;
+    T.Again([Answer([], 'refusal')]);
+    T.Ask('');
+    CheckEqInt('refused when it went on: what was there stays', I, T.Messages);
+    T.With_.Host := '';
+    T.Yes := False;
+
+    T.Assistant.Note('the person did something');
+    T.Again([Reply(413, '')]);
+    I := T.Messages;
+    Check('too large: the request comes back', Pos('end:afFailed back', T.Ask('More')) > 0);
+    CheckEqInt('  and is not in the conversation', I, T.Messages);
+    T.Again([Answer([], 'model_context_window_exceeded')]);
+    Check('  and so when the model says it', Pos('end:afFailed back', T.Ask('More')) > 0);
+    T.Again([Answer([Say('Yes.')])]);
+    T.Ask('Less');
+    S := T.Sent(0).Arrays['messages'].AsJSON;
+    Check('  what it had to be told is told in the next', Pos('the person did something', S) > 0);
 
     T.Again([Reply(401, '{"error":{"type":"authentication_error","message":"no"}}')]);
     S := T.Ask('Hello');

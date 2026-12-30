@@ -38,7 +38,14 @@ TURNS = [
     'slow',
     [say('Here I am again.')],
 ]
+# A request with the words "with no name", from a program that was never saved.
+UNNAMED = [
+    [use('write_file', path='program.bas', text='include "lib/hi.bas"\nprintln hi$()\n'),
+     use('write_file', path='lib/hi.bas', text='function hi$()\n  hi$ = "Hi"\nend function\n')],
+    [say('It says hi.')],
+]
 TURN = [0]
+OTHER = [0]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -57,11 +64,15 @@ class Handler(BaseHTTPRequestHandler):
         self.reply('application/json', json.dumps({'models': [{'name': 'pretend:1b'}]}).encode())
 
     def do_POST(self):
-        self.rfile.read(int(self.headers.get('Content-Length', 0)))
+        asked = self.rfile.read(int(self.headers.get('Content-Length', 0)))
         if self.path.startswith('/api/show'):
             self.reply('application/json', json.dumps({'capabilities': ['tools', 'vision']}).encode())
             return
-        turn = TURNS[min(TURN[0], len(TURNS) - 1)]
+        if b'with no name' in asked:
+            turn = UNNAMED[min(OTHER[0], len(UNNAMED) - 1)]
+            OTHER[0] += 1
+        else:
+            turn = TURNS[min(TURN[0], len(TURNS) - 1)]
         TURN[0] += 1
         print('turn', TURN[0], flush=True)
         if turn == 'slow':

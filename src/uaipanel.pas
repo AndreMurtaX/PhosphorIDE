@@ -49,6 +49,8 @@ type
     Question: String;          // the file it asks for
     Stepping: Boolean;         // the last thing in Talk is a step
     MayGoOn: Boolean;          // it was stopped, or failed
+    Service: TServiceKind;     // the one that is working on the request
+    Chosen: Boolean;           // begun with New: it stands though a program includes the file
     Network: Boolean;
     Running: Boolean;
     destructor Destroy; override;
@@ -80,6 +82,7 @@ type
     procedure Under(AControl, AAbove: TControl);
     procedure Over(AControl, ABelow: TControl);
     function ReadText(const APath: String; out AText: String): Boolean;
+    function ScanOf(ASession: TAiSession): TProgramFiles;
     function SourcesOf(ASession: TAiSession): TAiSources;
     function SessionOf(ADoc: TEditorDoc; AMake: Boolean): TAiSession;
     procedure ShowSession(ASession: TAiSession);
@@ -87,6 +90,7 @@ type
     procedure ShowChanges;
     procedure Say(ASession: TAiSession; const AWords: String);
     procedure Step(ASession: TAiSession; const AWords: String);
+    procedure DropStep(ASession: TAiSession);
     procedure Keep(ASession: TAiSession);
     function Records: String;
     function Confines: Boolean;
@@ -111,6 +115,7 @@ type
     procedure DiscardAllClick(Sender: TObject);
     procedure UndoClick(Sender: TObject);
     procedure ListClick(Sender: TObject);
+    { False: the person did not want it, or it did not open. It says why. }
     function Place(ASession: TAiSession; const APath, AText: String): Boolean;
     procedure Accept(const APath: String);
     procedure Discard(const APath: String);
@@ -125,6 +130,8 @@ type
     { False: the person does not want to lose what waits here. }
     function MayClose(ADoc: TEditorDoc): Boolean;
     procedure DocClosed(ADoc: TEditorDoc);
+    { ANew came in the place of AOld, which closes: what was being written goes with it. }
+    procedure DocReplaced(AOld, ANew: TEditorDoc);
     function MayCloseAll: Boolean;
     { Something was said about it. }
     function Speaks(ADoc: TEditorDoc): Boolean;
@@ -193,7 +200,12 @@ resourcestring
   SNotSaved = '%s could not be changed: %s';
   SNotUndone = '%s changed after that, in the same part, so it stays as it is.';
   SNoTab = 'it did not open';
-  SOnlyMemory = 'the file could not be saved';
+  SNoFolder = 'its folder could not be made';
+  SInTab = '%s has the changes in its tab, and could not be saved.';
+  SOnDisk = 'Another program changed %s after it was opened here. Save the text of the tab over it, and lose what that program wrote?';
+  SNotTaken = '%s stays as it was.';
+  SForgotten = 'The conversation that %s had was forgotten: this program has its name now.';
+  SNotUtf8 = '%s is not in UTF-8, so the assistant cannot read it. Save it in UTF-8 first.';
   SAskDiscard = 'Discard the changes of the assistant in %s?';
   SAskNew = 'Begin another conversation? This one is forgotten%s.';
   SAndChanges = ', with the changes that were not accepted';
@@ -413,13 +425,29 @@ end;
 destructor TAssistantPanel.Destroy;
 var
   I: Integer;
+  S: TAiSession;
+  E: TAiEvent;
 begin
   FTimer.Enabled := False;
   for I := 0 to FSessions.Count - 1 do
   begin
-    TAiSession(FSessions[I]).Assistant.StopAndWait;
-    Keep(TAiSession(FSessions[I]));
-    TAiSession(FSessions[I]).Free;
+    S := TAiSession(FSessions[I]);
+    S.Assistant.StopAndWait;
+    if S.Running then
+    begin
+      { What it said last, and not that it is thinking. }
+      E := Default(TAiEvent);
+      while S.Assistant.Take(E) do
+        if E.Kind = aeWords then
+        begin
+          DropStep(S);
+          S.Talk.Add(spAssistant, E.Words);
+        end;
+      DropStep(S);
+      S.Talk.Add(spEditor, SStopped);
+    end;
+    Keep(S);
+    S.Free;
   end;
   FSessions.Free;
   inherited Destroy;
@@ -470,33 +498,44 @@ begin
   end;
 end;
 
-function TAssistantPanel.SourcesOf(ASession: TAiSession): TAiSources;
+function TAssistantPanel.ScanOf(ASession: TAiSession): TProgramFiles;
 var
-  All: TProgramFiles;
   D: TEditorDoc;
   I: Integer;
 begin
   Result := nil;
+  ASession.Files := nil;
+  if ASession.Path = '' then
+    Exit;
+  D := FWindow.DocOf(ASession.Path);
+  if D <> nil then
+    Result := ScanProgram(ASession.Path, D.Edit.Lines, FWindow.OpenText)
+  else
+    Result := ScanProgram(ASession.Path, nil, FWindow.OpenText);
+  SetLength(ASession.Files, Length(Result));
+  for I := 0 to High(Result) do
+    ASession.Files[I] := Result[I].Path;
+end;
+
+function TAssistantPanel.SourcesOf(ASession: TAiSession): TAiSources;
+var
+  All: TProgramFiles;
+  I: Integer;
+begin
+  Result := nil;
+  All := ScanOf(ASession);
   if ASession.Path = '' then
   begin
     SetLength(Result, 1);
     Result[0] := Default(TAiSource);
     Result[0].Text := ASession.Doc.WholeText;
-    ASession.Files := nil;
     Exit;
   end;
-  D := FWindow.DocOf(ASession.Path);
-  if D <> nil then
-    All := ScanProgram(ASession.Path, D.Edit.Lines, FWindow.OpenText)
-  else
-    All := ScanProgram(ASession.Path, nil, FWindow.OpenText);
   SetLength(Result, Length(All));
-  SetLength(ASession.Files, Length(All));
   for I := 0 to High(All) do
   begin
     Result[I] := Default(TAiSource);
     Result[I].Path := All[I].Path;
-    ASession.Files[I] := All[I].Path;
     if FWindow.DocOf(All[I].Path) = nil then
       Result[I].Unread := OnAnotherComputer(ASession.Path, All[I].Path) or
         (FileSizeUtf8(All[I].Path) > uaidraft.MostText);
@@ -566,15 +605,21 @@ end;
 procedure TAssistantPanel.DocShown(ADoc: TEditorDoc);
 var
   I: Integer;
+  S: TAiSession;
 begin
   FActive := ADoc;
   if FBusy or not Visible or (ADoc = nil) then
     Exit;
   { A file that the program includes is still the program. }
-  if (FNow <> nil) and not ADoc.IsUntitled and (SessionOf(ADoc, False) = nil) then
+  S := SessionOf(ADoc, False);
+  if (FNow <> nil) and (S <> FNow) and not ADoc.IsUntitled and
+    ((S = nil) or ((S.Talk.Count = 0) and not S.Chosen and (Trim(S.Typed) = '') and (S.Attached = nil))) then
+  begin
+    ScanOf(FNow);
     for I := 1 to High(FNow.Files) do
       if CompareFilenames(FNow.Files[I], ADoc.FileName) = 0 then
         Exit;
+  end;
   ShowSession(SessionOf(ADoc, True));
 end;
 
@@ -615,7 +660,11 @@ begin
     Old := SessionOf(ADoc, False);
     if (Old <> nil) and (Old <> S) then
     begin
+      if FNow = Old then
+        ShowSession(nil);
       FSessions.Remove(Old);
+      if Old.Talk.Count > 0 then
+        Say(S, Format(SForgotten, [ExtractFileName(ADoc.FileName)]));
       Old.Free;
     end;
     S.Path := ADoc.FileName;
@@ -663,6 +712,28 @@ begin
     FSessions.Delete(I);
     S.Free;
   end;
+end;
+
+procedure TAssistantPanel.DocReplaced(AOld, ANew: TEditorDoc);
+var
+  S, T: TAiSession;
+begin
+  S := SessionOf(AOld, False);
+  if S <> nil then
+  begin
+    if S = FNow then
+      S.Typed := FBox.Text;
+    if (Trim(S.Typed) <> '') or (S.Attached <> nil) then
+    begin
+      T := SessionOf(ANew, True);
+      T.Typed := S.Typed;
+      T.Attached := S.Attached;
+      if T = FNow then
+        FBox.Text := T.Typed;
+    end;
+  end;
+  DocClosed(AOld);
+  ShowAll;
 end;
 
 function TAssistantPanel.MayCloseAll: Boolean;
@@ -714,6 +785,13 @@ begin
     FView.Refresh;
 end;
 
+procedure TAssistantPanel.DropStep(ASession: TAiSession);
+begin
+  if ASession.Stepping and (ASession.Talk.Count > 0) then
+    ASession.Talk.Drop(ASession.Talk.Count - 1);
+  ASession.Stepping := False;
+end;
+
 procedure TAssistantPanel.ShowAll;
 var
   Working: Boolean;
@@ -736,7 +814,7 @@ begin
   FWithRow.Visible := FWith.Caption <> '';
   FAsk.Visible := Working and (FNow.Question <> '');
   if FAsk.Visible then
-    FQuestion.Caption := Format(SQuestion, [FNow.Question, SERVICES[FModel.Service].Name]);
+    FQuestion.Caption := Format(SQuestion, [FNow.Question, SERVICES[FNow.Service].Name]);
   FNew.Enabled := (FNow <> nil) and not Working;
   FAttach.Enabled := FNew.Enabled;
   FSettings.Enabled := not Working;
@@ -839,6 +917,7 @@ procedure TAssistantPanel.Ask(ASession: TAiSession; const AWords: String;
 var
   W: TAiSettings;
   Defect, Words: String;
+  Files: TAiSources;
 begin
   if (ASession = nil) or ASession.Running then
     Exit;
@@ -846,6 +925,12 @@ begin
   if Defect <> '' then
   begin
     MessageDlg(Title, Defect, mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  Files := SourcesOf(ASession);
+  if not IsUtf8(Files[0].Text) then
+  begin
+    MessageDlg(Title, Format(SNotUtf8, [ASession.Name]), mtInformation, [mbOK], 0);
     Exit;
   end;
   W := Default(TAiSettings);
@@ -875,12 +960,13 @@ begin
   if Words <> '' then
     ASession.Talk.Add(spPerson, Words, NamesOf(AWith));
   Step(ASession, SThinking);
+  ASession.Service := FModel.Service;
   ASession.Running := True;
   try
     if Words <> '' then
-      ASession.Assistant.Ask(Words, BlocksOf(AWith), SourcesOf(ASession), W)
+      ASession.Assistant.Ask(Words, BlocksOf(AWith), Files, W)
     else
-      ASession.Assistant.Ask('', nil, SourcesOf(ASession), W);
+      ASession.Assistant.Ask('', nil, Files, W);
   finally
     Wipe(W.Key);
   end;
@@ -948,9 +1034,7 @@ begin
     aeStep: Step(ASession, E.Words);
     aeWords:
       begin
-        if ASession.Stepping then
-          ASession.Talk.Drop(ASession.Talk.Count - 1);
-        ASession.Stepping := False;
+        DropStep(ASession);
         ASession.Talk.Add(spAssistant, E.Words);
         Step(ASession, SThinking);
       end;
@@ -981,14 +1065,17 @@ begin
   begin
     { It never was in the conversation: it goes back to where it can be written again. }
     ASession.Talk.Drop(ASession.From);
-    ASession.Attached := ASession.AskedWith;
-    if ASession = FNow then
+    ASession.Attached := Concat(ASession.AskedWith, ASession.Attached);
+    if ASession.Asked <> '' then
     begin
-      if Trim(FBox.Text) = '' then
-        FBox.Text := AdjustLineBreaks(ASession.Asked);
-    end
-    else if Trim(ASession.Typed) = '' then
-      ASession.Typed := AdjustLineBreaks(ASession.Asked);
+      { Before what the person began to write since. }
+      if ASession = FNow then
+        ASession.Typed := FBox.Text;
+      ASession.Typed := TrimRight(AdjustLineBreaks(ASession.Asked) + LineEnding + LineEnding +
+        ASession.Typed);
+      if ASession = FNow then
+        FBox.Text := ASession.Typed;
+    end;
     Say(ASession, E.Words);
   end
   else
@@ -1129,7 +1216,10 @@ begin
   if S = nil then
   begin
     { An included file, which gets one of its own. }
-    ShowSession(SessionOf(FActive, True));
+    S := SessionOf(FActive, True);
+    if S <> nil then
+      S.Chosen := True;
+    ShowSession(S);
     Exit;
   end;
   if S.Running then
@@ -1146,7 +1236,9 @@ begin
     ForgetTalk(Records, S.Path);
   FSessions.Remove(S);
   S.Free;
-  ShowSession(SessionOf(FActive, True));
+  S := SessionOf(FActive, True);
+  S.Chosen := True;
+  ShowSession(S);
   Enter_;
 end;
 
@@ -1199,10 +1291,16 @@ begin
     Say(ASession, Format(SNotSaved, [APath, SNoTab]));
     Exit;
   end;
+  if D.ChangedOnDisk and (MessageDlg(Title, Format(SOnDisk, [APath]), mtConfirmation,
+    [mbYes, mbNo], 0) <> mrYes) then
+  begin
+    Say(ASession, Format(SNotTaken, [APath]));
+    Exit(False);
+  end;
   D.ReplaceText(AText);
-  Result := FWindow.SaveDoc(D);
-  if not Result then
-    Say(ASession, Format(SNotSaved, [APath, SOnlyMemory]));
+  { It is in the program now, saved or not, and Undo has to know it. }
+  if not FWindow.SaveDoc(D) then
+    Say(ASession, Format(SInTab, [APath]));
 end;
 
 procedure TAssistantPanel.Accept(const APath: String);
@@ -1234,14 +1332,27 @@ var
   C: TAiChange;
   I: Integer;
   Taken: TAcceptedSet;
-  Names, Ending: String;
+  Names, Ending, Path, Only: String;
   Shape: TTextShape;
   Good: Boolean;
 begin
+  Path := APath;
+  Good := Path = ASession.Assistant.Draft.ProgramPath;
   { A program without a name gets one now: what it becomes has to be in a file. }
   if ASession.Path = '' then
+  begin
     if not FWindow.SaveDoc(ASession.Doc) or (ASession.Path = '') then
       Exit;
+    { And with it another path: what was asked for was not found by the old one, and
+      nothing was accepted, in silence (2026-12-30). }
+    if Good then
+      Path := ASession.Assistant.Draft.ProgramPath;
+  end;
+  { The whole path stays when Refresh moves the root. }
+  Only := '';
+  for C in ASession.Assistant.Draft.Changes do
+    if C.Path = Path then
+      Only := C.FullPath;
   ASession.Assistant.Refresh(SourcesOf(ASession));
   Ending := LineEnding;
   if FWindow.DocOf(ASession.Path) <> nil then
@@ -1252,7 +1363,7 @@ begin
   for I := 0 to High(All) do
   begin
     C := All[I];
-    if (APath <> '') and (C.Path <> APath) then
+    if (APath <> '') and (C.FullPath <> Only) then
       Continue;
     if C.Moved and (MessageDlg(Title, Format(SMoved, [C.Path]), mtConfirmation,
       [mbYes, mbNo], 0) <> mrYes) then
@@ -1261,7 +1372,7 @@ begin
     if C.Created and not FileExistsUTF8(C.FullPath) then
       try
         if not ForceDirectoriesUTF8(ExtractFilePath(C.FullPath)) then
-          raise EInOutError.Create(SOnlyMemory);
+          raise EInOutError.Create(SNoFolder);
         Shape := DetectShape(C.New);
         if Shape.Ending = #10 then
           WriteWholeFile(C.FullPath, StringReplace(C.New, #10, Ending, [rfReplaceAll]))
@@ -1287,7 +1398,7 @@ begin
     end;
     if not Good then
       Continue;
-    ASession.Assistant.Draft.Accepted(C.Path);
+    ASession.Assistant.Draft.Accepted(C.FullPath);
     ASession.Assistant.Note('the person accepted your changes in ' + C.Path);
     Insert(C, Taken, Length(Taken));
     if Names <> '' then
@@ -1303,20 +1414,23 @@ end;
 procedure TAssistantPanel.UndoClick(Sender: TObject);
 var
   S: TAiSession;
-  Last: TAcceptedSet;
+  Last, Rest: TAcceptedSet;
   C: TAiChange;
   I: Integer;
   Current, Back, Names: String;
-  Good: Boolean;
+  Good, Said: Boolean;
 begin
   S := FNow;
   if (S = nil) or S.Running or FBusy or (S.Accepted = nil) then
     Exit;
   Last := S.Accepted[High(S.Accepted)];
   SetLength(S.Accepted, High(S.Accepted));
+  Rest := nil;
   Names := '';
   FBusy := True;
   try
+    { What the person wrote since is in the draft too, or accepting again would lose it. }
+    S.Assistant.Refresh(SourcesOf(S));
     for I := High(Last) downto 0 do
     begin
       C := Last[I];
@@ -1324,6 +1438,8 @@ begin
         Continue;
       Current := AdjustLineBreaks(Current, tlbsLF);
       Good := False;
+      { It says why itself, when it does not. }
+      Said := False;
       if C.Created then
       begin
         { Nothing of the person goes with it. }
@@ -1335,22 +1451,29 @@ begin
         end;
       end
       else if MergeTexts(C.New, C.Old, Current, Back) then
+      begin
         Good := Place(S, C.FullPath, Back);
+        Said := True;
+      end;
       if not Good then
       begin
-        Say(S, Format(SNotUndone, [C.Path]));
+        if not Said then
+          Say(S, Format(SNotUndone, [C.Path]));
+        Insert(C, Rest, 0);
         Continue;
       end;
       if C.Created then
-        S.Assistant.Draft.Undone(C.Path, '', True)
+        S.Assistant.Draft.Undone(C.FullPath, '', True)
       else
-        S.Assistant.Draft.Undone(C.Path, Back, False);
+        S.Assistant.Draft.Undone(C.FullPath, Back, False);
       S.Assistant.Note('the person took back your changes in ' + C.Path +
         ' after accepting them, and they wait again');
       if Names <> '' then
         Names := Names + ', ';
       Names := Names + C.Path;
     end;
+    if Rest <> nil then
+      Insert(Rest, S.Accepted, Length(S.Accepted));
     if Names <> '' then
       Say(S, Format(SUndone, [Names]));
     S.Assistant.Refresh(SourcesOf(S));

@@ -18,7 +18,7 @@ uses
   {$ENDIF}
   Interfaces, Forms, Classes, SysUtils,
   SynEditHighlighterFoldBase, SynEdit, SynEditKeyCmds, LCLType, uphosphorfold,
-  umainform, ueditordoc, uaboutform, upreferencesform,
+  umainform, utextfile, ueditordoc, uaboutform, upreferencesform,
   uphosphorlang, uphosphormsg, uphosphorhost, uphosphorsettings,
   uphosphorrun, usynphosphor, udebugproto, udebugsession, uphosphorcomplete,
   uphosphoricons, uphosphorclock;
@@ -74,7 +74,21 @@ begin
     end;
   end;
   D := TEditorDoc.Create(FrmMain);
+  Was := GetTempFileName;
   try
+    WriteWholeFile(Was, 'a'#10);
+    D.LoadFromFile(Was);
+    if D.ChangedOnDisk then
+      raise Exception.Create('a file just opened is not changed on the disk');
+    WriteWholeFile(Was, 'b'#10);
+    if not D.ChangedOnDisk then
+      raise Exception.Create('what another program wrote was not noticed');
+    D.SaveToFile(Was);
+    if D.ChangedOnDisk then
+      raise Exception.Create('a file just saved is not changed on the disk');
+    if (D.Edit.Keystrokes.FindCommand(ecInsertLine) >= 0) or
+      (D.Edit.Keystrokes.FindCommand(ecDeleteLine) >= 0) then
+      raise Exception.Create('the text takes a key of the menu');
     D.Edit.Lines.Text := 'a'#10'b'#10'c'#10'd';
     D.ToggleBreakpoint(3);
     D.ReplaceText('a'#10'x'#10'y'#10'b'#10'c'#10'z'#10);
@@ -84,6 +98,7 @@ begin
     Ed := D.Edit;
     D.Free;
     Ed.Free;
+    SysUtils.DeleteFile(Was);
   end;
   Result := '400 replaced and undone, the breakpoint followed';
 end;

@@ -1,0 +1,34 @@
+# A PROGRAM THAT WAS NEVER SAVED, against fake-model.py: one change of two is accepted, and
+# the program gets its name on the way. Accept did nothing here, in silence, until
+# 2026-12-30: the change was looked for by the name that the program had before.
+raise
+wait 500
+key ctrl+n
+wait 700
+key F2
+wait 900
+type a program with no name
+key Return
+wait 4000
+shot 01-waiting
+text program.bas   +2 -0
+text lib/hi.bas   +3 -0
+press Accept
+wait 1500
+rootshot 02-the-name
+key ctrl+a
+type hello.bas
+key Return
+wait 2000
+shot 03-accepted
+beside hello.bas include "lib/hi.bas"
+beside hello.bas println hi$()
+text lib/hi.bas   +3 -0
+press Accept
+wait 1500
+beside lib/hi.bas function hi$()
+shot 04-both
+press Undo
+wait 1500
+text lib/hi.bas   +3 -0
+beside hello.bas println hi$()

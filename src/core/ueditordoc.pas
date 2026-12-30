@@ -34,7 +34,7 @@ unit ueditordoc;
 interface
 
 uses
-  Classes, SysUtils, Types, Controls, SynEdit, SynEditTypes, LazSynEditText, SynEditFoldedView,
+  Classes, SysUtils, Types, md5, Controls, SynEdit, SynEditTypes, LazSynEditText, SynEditFoldedView,
   ubreakpoints, utextfile;
 
 type
@@ -51,6 +51,7 @@ type
     { WHAT THE FILE ON DISK USED, so that saving it gives it back. Both are set
       by LoadFromFile and defaulted for a buffer that has never been one. }
     FShape: TTextShape;
+    FOnDisk: TMDDigest;      // of the bytes that were read or saved
     FBlameLine: Integer;
     FUntitledIndex: Integer;
     FBreakpoints: TBreakpointSet;
@@ -97,6 +98,8 @@ type
       AND IT GIVES THE FILE BACK THE LINE ENDINGS IT CAME WITH. See the body. }
     procedure SaveToFile(const APath: String);
 
+    { Has another program written the file since this one read or saved it? }
+    function ChangedOnDisk: Boolean;
     { The bytes that SaveToFile would write. }
     function WholeText: String;
     { Another text in the place of this one, as an edit of the person would be: Ctrl+Z
@@ -188,7 +191,7 @@ type
 implementation
 
 uses
-  LazFileUtils, uaidiff;
+  Menus, SynEditKeyCmds, LazFileUtils, uaidiff;
 
 type
   { A descendant declared for one reason: to reach TSynEdit's PROTECTED
@@ -226,9 +229,20 @@ type
   TSynEditAccess = class(TSynEdit);
 
 constructor TEditorDoc.Create(AParent: TWinControl);
+var
+  K: Integer;
 begin
   inherited Create;
   FEdit := TSynEdit.Create(AParent);
+  { CTRL+N AND CTRL+Y ARE THE MENU'S, New and Redo. SynEdit has them as "insert a line" and
+    "delete the line", and under gtk2 it gets a key before the menu does: until 2026-12-30
+    Redo deleted a line there. }
+  K := FEdit.Keystrokes.FindShortcut(Menus.ShortCut(Ord('N'), [ssCtrl]));
+  if K >= 0 then
+    FEdit.Keystrokes.Delete(K);
+  K := FEdit.Keystrokes.FindShortcut(Menus.ShortCut(Ord('Y'), [ssCtrl]));
+  if K >= 0 then
+    FEdit.Keystrokes[K].Command := ecRedo;
   FEdit.Parent := AParent;
   FEdit.Align := alClient;
   FEdit.WantTabs := True;
@@ -375,6 +389,7 @@ begin
     before this object could look. }
   Text := ReadWholeFile(APath);
   FShape := DetectShape(Text);
+  FOnDisk := MD5String(Text);
 
   Raw := TStringList.Create;
   try
@@ -389,6 +404,20 @@ begin
     two tabs under two names, each unaware of the other's edits. }
   FFileName := ExpandFileNameUTF8(APath);
   FEdit.Modified := False;
+end;
+
+function TEditorDoc.ChangedOnDisk: Boolean;
+begin
+  Result := False;
+  if IsUntitled or not FileExistsUTF8(FFileName) then
+    Exit;
+  try
+    Result := not MD5Match(FOnDisk, MD5String(ReadWholeFile(FFileName)));
+  except
+    { It cannot be read now. Saving it will say why. }
+    on E: Exception do
+      Result := False;
+  end;
 end;
 
 function TEditorDoc.WholeText: String;
@@ -461,6 +490,7 @@ begin
     writer both halves of the program share. }
   Text := JoinLines(FEdit.Lines, FShape);
   WriteWholeFile(APath, Text);
+  FOnDisk := MD5String(Text);
 
   FFileName := ExpandFileNameUTF8(APath);
   FEdit.Modified := False;
