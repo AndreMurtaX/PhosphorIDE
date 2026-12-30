@@ -39,6 +39,7 @@ uses
 {$endif}
 {$ifdef DARWIN}
 {$linkframework Security}
+{$linkframework CoreFoundation}
 {$endif}
 
 resourcestring
