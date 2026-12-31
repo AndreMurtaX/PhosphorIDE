@@ -78,7 +78,9 @@ jobs:
         run: |
           mkdir -p app && cd dl
           if [ "${{ runner.os }}" = "Windows" ]; then
-            unzip -q phosphoride-windows-x86_64.zip -d ../app
+            # What Windows itself brings. The runner had an unzip until some day before
+            # 2026-12-30, and without it this stopped before the editor was tried.
+            powershell -NoProfile -Command 'Expand-Archive -Path phosphoride-windows-x86_64.zip -DestinationPath ../app'
           else
             tar -xzf phosphoride-linux-x86_64.tar.gz -C ../app
           fi
