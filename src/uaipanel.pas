@@ -104,7 +104,6 @@ type
     procedure BoxChange(Sender: TObject);
     procedure AttachClick(Sender: TObject);
     procedure ClearWithClick(Sender: TObject);
-    function PastePicture: Boolean;
     procedure SettingsClick(Sender: TObject);
     procedure NewClick(Sender: TObject);
     procedure YesClick(Sender: TObject);
@@ -140,6 +139,8 @@ type
     { The caret goes to the box. }
     procedure Enter_;
     function InBox: Boolean;
+    { A picture on the clipboard, with no text beside it, is attached. False is none. }
+    function PastePicture: Boolean;
     procedure ExplainSelection;
     procedure ChangeSelection;
     { AWords as the Problems pane has them. }

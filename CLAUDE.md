@@ -186,7 +186,7 @@ session (`DISPLAY=:0` with the mutter Xwayland cookie in `XAUTHORITY`) rather th
 xvfb. The `xvfb-run` form above is still the one CI uses and is still the one nobody
 has watched; a session and a virtual framebuffer are not quite the same thing.
 
-`src/phosphoride.lpr:163-164` says `scripts/build.ps1` runs the selftest after
+`src/phosphoride.lpr:193-194` says `scripts/build.ps1` runs the selftest after
 `lazbuild`, and it does. Both scripts exist and both have been run: `build.ps1` on
 Windows and `build.sh` on Ubuntu, each green end to end. ~~What remains unmeasured is
 narrower again: the **`xvfb-run` branch** of `build.sh`, and nothing else.~~ **Nothing in
@@ -499,7 +499,7 @@ the bar.
   already knows that Windows is case-insensitive and Linux is not, which is one fewer
   platform rule spelled out by hand. Three sites depend on it:
   `uphosphorhost.pas:223` (de-duplicating host candidates),
-  `uphosphorsettings.pas:343` (the recent list) and `umainform.pas:1134` (is this file
+  `uphosphorsettings.pas:343` (the recent list) and `umainform.pas:1143` (is this file
   already open -- get it wrong and two tabs of one file quietly diverge).
 - **A discovered host path is never written back to the settings.** Empty `HostPath`
   means "search on every start". Writing a lucky guess back freezes a decision the user
@@ -577,6 +577,11 @@ marked 2026-09-16 were paid for driving it.
   it could be found: the accelerator is invisible unless Alt is held. Every toolbar
   button now carries its own `Caption` **after** its `Action` in the `.lfm`, with no
   mark in it. A button is clicked, not typed.
+- **THE MENU BAR TAKES A KEY BEFORE THE CONTROL THAT HAS THE FOCUS** (`TCustomForm.IsShortcut`).
+  Until 2026-12-31 Ctrl+V in any field of the window pasted in the program, and so did Ctrl+C,
+  Ctrl+X and Ctrl+Z; the author found it by using it. `TFrmMain.FieldHasKey` says which keys a
+  focused field keeps, and an action with a key that a field also knows is added there.
+  `python tools/lane/fieldkeys.py` presses them.
 - **`Process.MainWindowHandle` is not the form.** The LCL creates a hidden top-level
   window holding `Application.Title`, and Windows hands that one back as the main
   window. `MoveWindow` moved something invisible, `GetWindowRect` described it, and

@@ -16,7 +16,7 @@ uses
   cthreads,   // TProcess reads its pipes on a thread; without this, on Unix, the
               // RTL has no threading and those reads deadlock the UI.
   {$ENDIF}
-  Interfaces, Forms, Classes, SysUtils,
+  Interfaces, Forms, Controls, ActnList, Classes, SysUtils,
   SynEditHighlighterFoldBase, SynEdit, SynEditKeyCmds, SynEditTypes, Graphics, LCLType, uphosphorfold,
   umainform, utextfile, ueditordoc, uaboutform, upreferencesform,
   uphosphorlang, uphosphormsg, uphosphorhost, uphosphorsettings,
@@ -111,6 +111,36 @@ begin
     SysUtils.DeleteFile(Was);
   end;
   Result := '400 replaced and undone, the breakpoint followed, the gutter knows what is saved';
+end;
+
+{ The menu bar takes a key before the control that has the focus, so a Ctrl+V in any field
+  pasted in the program until 2026-12-31. tools/lane/fieldkeys.py presses the keys. }
+function KeysOfFields: String;
+var
+  Was: TWinControl;
+  A: TAction;
+  N: Integer;
+begin
+  N := 0;
+  Was := FrmMain.ActiveControl;
+  try
+    for A in [FrmMain.ActUndo, FrmMain.ActRedo, FrmMain.ActCut, FrmMain.ActCopy, FrmMain.ActPaste] do
+    begin
+      FrmMain.ActiveControl := FrmMain.EditFindWhat;
+      if not FrmMain.FieldHasKey(A.ShortCut) then
+        raise Exception.Create('a field does not get the key of ' + A.Name);
+      FrmMain.ActiveControl := FrmMain.ListProblems;
+      if FrmMain.FieldHasKey(A.ShortCut) then
+        raise Exception.Create('the text does not get the key of ' + A.Name);
+      Inc(N);
+    end;
+    FrmMain.ActiveControl := FrmMain.EditFindWhat;
+    if FrmMain.FieldHasKey(FrmMain.ActRun.ShortCut) then
+      raise Exception.Create('a field takes the key of Run');
+  finally
+    FrmMain.ActiveControl := Was;
+  end;
+  Result := IntToStr(N) + ' go to the field that is focused';
 end;
 
 { Dark and back, over every window that was made: nothing may keep a colour of the dark. }
@@ -295,6 +325,7 @@ begin
       Report.Add(Format('assistant: shortcut %d, %s',
         [FrmMain.ActAssistant.ShortCut, FrmMain.Assistant.Report]));
       Report.Add('text from the assistant: ' + ReplacedTexts);
+      Report.Add('editing keys: ' + KeysOfFields);
 
       Application.CreateForm(TFrmAbout, FrmAbout);
       Report.Add(Format('about form: ok, %d components', [FrmAbout.ComponentCount]));

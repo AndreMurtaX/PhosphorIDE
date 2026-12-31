@@ -28,7 +28,7 @@ interface
 
 uses
   Classes, SysUtils, Math, Types, Forms, Controls, Graphics, Dialogs, Menus, ComCtrls,
-  ActnList, ExtCtrls, StdCtrls, LCLType, SynEdit, SynEditTypes,
+  ActnList, ExtCtrls, StdCtrls, LCLType, LMessages, SynEdit, SynEditTypes,
   SynEditMiscClasses, SynEditMarkupSpecialLine, SynEditMarks, SynGutter,
   ubreakpoints, ueditordoc, uphosphorhost, uphosphormsg, uphosphorrun, uphosphorsettings,
   uwatchlist,
@@ -514,6 +514,8 @@ type
     procedure DropDoc(ADoc: TEditorDoc);
     procedure ProblemMenuPopup(Sender: TObject);
 
+    { The field that has the keyboard, or nil when it is the text or a list that has it. }
+    function FocusedField: TCustomEdit;
     function ActiveDoc: TEditorDoc;
     function DocOfPage(APage: TTabSheet): TEditorDoc;
     procedure FocusEditor(ADoc: TEditorDoc);
@@ -633,6 +635,13 @@ type
       SynEdit creates by default, so a gutter that lost a part is the same class
       of silent defect as a status bar with no panels. }
     function Highlighter: TSynCustomHighlighter;
+    { WHY. The menu bar takes a key BEFORE the control that has the focus
+      (TCustomForm.IsShortcut), so until 2026-12-31 Ctrl+V pasted in the program
+      whatever field the caret was in. A field has these keys of its own: with one
+      focused, the form does not take them. }
+    function IsShortcut(var Message: TLMKey): Boolean; override;
+    { This key belongs to the field that is focused. Public for --selftest. }
+    function FieldHasKey(AKey: TShortCut): Boolean;
     function GutterPartCount: Integer;
 
     { AND WHAT --MEASURE-TYPING NEEDS, which is the editor a keystroke would
@@ -1290,33 +1299,72 @@ begin
   Close;
 end;
 
+function TFrmMain.FocusedField: TCustomEdit;
+begin
+  { SynEdit is not a TCustomEdit, so the text of the program is never one. }
+  if ActiveControl is TCustomEdit then
+    Result := TCustomEdit(ActiveControl)
+  else
+    Result := nil;
+end;
+
+function TFrmMain.FieldHasKey(AKey: TShortCut): Boolean;
+begin
+  Result := (FocusedField <> nil) and (AKey <> 0) and
+    ((AKey = ActUndo.ShortCut) or (AKey = ActRedo.ShortCut) or (AKey = ActCut.ShortCut) or
+     (AKey = ActCopy.ShortCut) or (AKey = ActPaste.ShortCut));
+end;
+
+function TFrmMain.IsShortcut(var Message: TLMKey): Boolean;
+begin
+  if FieldHasKey(Menus.ShortCut(Message.CharCode, KeyDataToShiftState(Message.KeyData))) then
+    Exit(False);
+  Result := inherited IsShortcut(Message);
+end;
+
+{ The five below come from the Edit menu too, and on macOS from its keys: there the
+  system gives a key to the menu before any form is asked. So they also go where the
+  keyboard is. }
+
 procedure TFrmMain.ActUndoExecute(Sender: TObject);
 begin
-  if ActiveDoc <> nil then
+  if FocusedField <> nil then
+    FocusedField.Undo
+  else if ActiveDoc <> nil then
     ActiveDoc.Edit.Undo;
 end;
 
 procedure TFrmMain.ActRedoExecute(Sender: TObject);
 begin
-  if ActiveDoc <> nil then
+  { A field of the LCL has no redo, and the program is not what was asked for. }
+  if (FocusedField = nil) and (ActiveDoc <> nil) then
     ActiveDoc.Edit.Redo;
 end;
 
 procedure TFrmMain.ActCutExecute(Sender: TObject);
 begin
-  if ActiveDoc <> nil then
+  if FocusedField <> nil then
+    FocusedField.CutToClipboard
+  else if ActiveDoc <> nil then
     ActiveDoc.Edit.CutToClipboard;
 end;
 
 procedure TFrmMain.ActCopyExecute(Sender: TObject);
 begin
-  if ActiveDoc <> nil then
+  if FocusedField <> nil then
+    FocusedField.CopyToClipboard
+  else if ActiveDoc <> nil then
     ActiveDoc.Edit.CopyToClipboard;
 end;
 
 procedure TFrmMain.ActPasteExecute(Sender: TObject);
 begin
-  if ActiveDoc <> nil then
+  if FocusedField <> nil then
+  begin
+    if not (FAssistant.InBox and FAssistant.PastePicture) then
+      FocusedField.PasteFromClipboard;
+  end
+  else if ActiveDoc <> nil then
     ActiveDoc.Edit.PasteFromClipboard;
 end;
 
@@ -5127,20 +5175,33 @@ end;
 procedure TFrmMain.ActionList1Update(AAction: TBasicAction; var Handled: Boolean);
 var
   Doc: TEditorDoc;
+  Field: TCustomEdit;
   Busy: Boolean;
 begin
   Handled := False;
   Doc := ActiveDoc;
+  Field := FocusedField;
   Busy := FRunner.Running;
 
   ActSave.Enabled := Doc <> nil;
   ActSaveAs.Enabled := Doc <> nil;
   ActCloseTab.Enabled := Doc <> nil;
-  ActUndo.Enabled := (Doc <> nil) and Doc.Edit.CanUndo;
-  ActRedo.Enabled := (Doc <> nil) and Doc.Edit.CanRedo;
-  ActCut.Enabled := (Doc <> nil) and Doc.Edit.SelAvail;
-  ActCopy.Enabled := ActCut.Enabled;
-  ActPaste.Enabled := Doc <> nil;
+  if Field <> nil then
+  begin
+    ActUndo.Enabled := Field.CanUndo and not Field.ReadOnly;
+    ActRedo.Enabled := False;
+    ActCopy.Enabled := Field.SelLength > 0;
+    ActCut.Enabled := ActCopy.Enabled and not Field.ReadOnly;
+    ActPaste.Enabled := not Field.ReadOnly;
+  end
+  else
+  begin
+    ActUndo.Enabled := (Doc <> nil) and Doc.Edit.CanUndo;
+    ActRedo.Enabled := (Doc <> nil) and Doc.Edit.CanRedo;
+    ActCut.Enabled := (Doc <> nil) and Doc.Edit.SelAvail;
+    ActCopy.Enabled := ActCut.Enabled;
+    ActPaste.Enabled := Doc <> nil;
+  end;
   ActFind.Enabled := Doc <> nil;
   ActFindNext.Enabled := (Doc <> nil) and (FLastSearch <> '');
   ActReplace.Enabled := Doc <> nil;

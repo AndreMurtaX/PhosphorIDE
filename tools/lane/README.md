@@ -114,6 +114,7 @@ generic driver existed, with the steps baked into the PowerShell.
 | `steps-fold-linux.txt` | the same under gtk2, clicking DOWN from the top because the editor is the part that does not move |
 | `steps-fold.txt` + `folding.bas` | folding: four nested blocks with markers, four legal lines that only LOOK like blocks and get none, and a collapse that stops at `end function` rather than at the end of the file |
 | `steps-repl.txt`, `steps-repl-linux.txt` | the REPL pane: the prompt arriving as an unterminated tail, 42, a variable surviving the line, the continuation prompt, an error in the transcript, Up and Down, End leaving no child behind, and a run beside a live prompt |
+| `fieldkeys.py`, `steps-fieldkeys-linux.txt` | Ctrl+V, C, X, Z and Y in a field and in the text. The Windows one runs in a window station of its own: nothing on the screen, and not the clipboard of the person. The Linux one saves the fixture, so give it a copy |
 | `repl-probe.py` | speaks to the REPL over pipes with no editor involved -- how it was found that stderr is buffered on Unix (`docs/phosphor-repl-debt.md`) |
 | `steps-outline-linux.txt` | the same under gtk2, including the Go to Definition dialog through `popshot` |
 | `steps-outline.txt` + `outline.bas` | the outline pane and F12: ten definitions including two on one line, a click that keeps the keyboard, a jump, and the three answers F12 gives when there is nothing to jump to |

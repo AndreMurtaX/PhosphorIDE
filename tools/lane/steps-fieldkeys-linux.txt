@@ -1,0 +1,36 @@
+# The editing keys go to the field that is focused, under gtk2. The menu bar takes a key
+# before the control does, and until 2026-12-31 a Ctrl+V in a field pasted in the program.
+# fieldkeys.py is the same question on Windows.
+#
+# IT SAVES THE FIXTURE, so give it a copy. The file answers for both controls: what was
+# pasted in the field is not in it, and what is cut from the field and pasted in the text is.
+raise
+key ctrl+shift+f
+wait 900
+type zqz
+key ctrl+a
+key ctrl+c
+key End
+key ctrl+v
+key ctrl+v
+wait 500
+shot 130-pasted-in-the-field
+key ctrl+s
+wait 700
+nodisk zqz
+key ctrl+a
+key ctrl+x
+wait 300
+at 300 200
+wait 400
+key ctrl+End
+key ctrl+v
+key ctrl+s
+wait 700
+shot 131-cut-and-pasted-in-the-text
+# Once typed and twice pasted, so the field took each of them.
+disk zqzzqzzqz
+key ctrl+z
+key ctrl+s
+wait 700
+nodisk zqz
