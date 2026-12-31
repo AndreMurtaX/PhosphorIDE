@@ -141,7 +141,7 @@ shot 140-the-pane-follows-the-file
 # on screen here is whatever GotoSource left behind.
 # deep.bas is `function down(n) local r` on line 2, so its one row is
 # `2: down(n)`. Without the rebuild this pane still lists outline.bas's ten
-# functions -- the defect fixed in 96f7170, where clicking a row jumped back
+# functions -- the defect fixed in 02c283e, where clicking a row jumped back
 # into the file just left.
 tab Outline
 wait 700

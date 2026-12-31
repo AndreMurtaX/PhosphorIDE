@@ -622,7 +622,7 @@ private, the console host installed no seam -- and those facts stopped being tru
 the **Phosphor** repository.
 
 **CLAIMS WERE STRUCK FROM THIS SENTENCE ON 2026-09-18.** It said the replaced
-paragraph had stood "for a year": this repository's first commit is `0fe7bb4`,
+paragraph had stood "for a year": this repository's first commit is `2cbc4aa`,
 2026-09-10. It listed, among the facts that turned over, that "the `BREAKPOINT` seam
 could not block and returned void" -- which is STILL TRUE. That seam is still
 report-and-continue and still "must never block"

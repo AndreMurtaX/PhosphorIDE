@@ -1038,7 +1038,7 @@ life of a prompt.
 - *A REPL nobody closes never exits.* Correct, and worse than stated: **`CloseInput` closed
   nothing**. It called `RequestClose` on the writer thread, which ends that thread's loop
   and touches no handle, so the one way a REPL is meant to end did not work. Repaired in
-  `cadfe7e`, and the repair has to wait a tick because the writer blocks inside
+  `5ba4e9c`, and the repair has to wait a tick because the writer blocks inside
   `WriteBuffer`. **And the pipes were inherited by the next child** on Unix -- so with a
   REPL live, any Run forked afterwards held its stdin write end open and end-of-input
   never arrived at all. `MakeHandlePrivate` is `MakeSocketPrivate` on a different kind of
@@ -2069,7 +2069,7 @@ two `--check` gates.
 check `tools/` before starting. I did, saw only the two generators, and wrote in this
 very entry that the session had produced nothing. That was false, and the tool I had
 just written found it: a citation it flagged led to
-`.claude/worktrees/distracted-williams-53ecc1/`, where **commit `ad5a1ea` on the branch
+`.claude/worktrees/distracted-williams-53ecc1/`, where **commit `a87f700` on the branch
 `claude/distracted-williams-53ecc1`** holds a 655-line `check-citations.py`, a
 `citations.tsv`, both build scripts wired, and a pass of citation corrections -- 879
 insertions across 15 files, committed on 2026-09-16 and never merged.
@@ -2264,11 +2264,11 @@ calling `AnsiCompareText`.
 **THIS LINE SAID FIVE UNTIL 2026-09-17, AND SO DID `CLAUDE.md` AND THE COMMIT SUBJECT.**
 Six is what the code did. `usynphosphor` asked operator, literal and keyword, and then
 `PhosphorBuiltinTier` LOOPED over all three built-in tiers -- `uphosphorlang.pas` at
-`9c95592^`, lines 839-851 -- so a word in none of them, which is most words a person
+`74da0c6^`, lines 839-851 -- so a word in none of them, which is most words a person
 types, paid six `Find` calls and not five. The **What** section below says six twice, and
 `uphosphorlang.pas:1524` says six: the three places that said five were all written after
 the measurement, from memory, on the same day, and the correct copies were the older ones.
-The subject line of `9c95592` still says five and cannot be changed; this is the correction
+The subject line of `74da0c6` still says five and cannot be changed; this is the correction
 a reader will find.
 
 It is the second count asserted rather than derived in one session -- the first was

@@ -572,7 +572,7 @@ B3  phosphor debug subcommand     no engine risk left by here
 A7  settle the stale OPEN warning  any time
 ```
 
-Each item is a commit. `--author="AndreMurtaX <andre.murta@fhinck.com>"`, and nothing is
+Each item is a commit. `--author="AndreMurtaX <11147122+AndreMurtaX@users.noreply.github.com>"`, and nothing is
 done until `build.ps1`, `test-suite.ps1` and the eight gates are green on **both**
 machines.
 
