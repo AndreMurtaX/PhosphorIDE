@@ -60,6 +60,8 @@ uses
   { The REPL transcript and its history: strings and an index, every one of them
     checkable without a child process. }
   uphosphorrepl,
+  { The screen of a program that draws: cells and a cursor. }
+  uphosphorconsole,
   { Where a block opens and where it closes: words and positions, and the one
     rule that decides whether folding can hide somebody's code. Since item 18 it
     is also where that rule LIVES -- TLineWalk -- and uphosphoroutline above is
@@ -4444,10 +4446,232 @@ begin
   end;
 end;
 
+{ The screen of a program that draws. ESC is written as ~ in what follows. }
+procedure TestConsole;
+const
+  { What examples/crt_demo.bas of Phosphor prints, in the order in which it does. }
+  DEMO = '~[2J~[H~[?25l~[1;3H~[1m~[96mPhosphor BASIC~[0m~[3;3H~[4mforeground~[0m' +
+    '~[4;3H~[30m###~[0m color(0)~[3;26H~[4mattributes~[0m~[13;26H~[44m 4 ~[0m' +
+    '~[20;3H~[92mdone.~[0m~[?25h';
+var
+  C: TPhosphorConsole;
+  R: TConsoleRuns;
+  I, Gone, First: Integer;
+
+  procedure Put(const AText: String; AEnds: Boolean = False);
+  begin
+    C.Print(StringReplace(AText, '~', #27, [rfReplaceAll]), AEnds);
+  end;
+
+  function All: String;
+  var
+    N: Integer;
+  begin
+    Result := '';
+    for N := 0 to C.Count - 1 do
+    begin
+      if N > 0 then
+        Result := Result + '|';
+      Result := Result + C.LineText(N);
+    end;
+  end;
+
+  procedure Fresh;
+  begin
+    C.Clear;
+    C.Say('> run', True);
+  end;
+
+  procedure Draws(const AWhat, AText, AExpected: String);
+  begin
+    Fresh;
+    Put(AText);
+    CheckEq(AWhat, '> run|' + StringReplace(AExpected, '~', #27, [rfReplaceAll]), All);
+  end;
+
+begin
+  Group('uphosphorconsole: what a program draws');
+  C := TPhosphorConsole.Create(100);
+  try
+    { ---- what only prints is what it was ---- }
+    Fresh;
+    Put('one', True);
+    Put('', True);
+    Put('Name? ');
+    C.Say('< Ana', True);
+    Put('Hello', True);
+    C.Say('phosphor: x', False);
+    C.Say('.bas:2: no', True);
+    C.Say('> failed (1)', True);
+    CheckEq('lines, a prompt, its answer and an error are in the order they came',
+      '> run|one||Name? |< Ana|Hello|phosphor: x.bas:2: no|> failed (1)', All);
+    Check('  and the plain pane can show them', not C.Drawn);
+    Fresh;
+    Put('a', False);
+    Put('b', True);
+    CheckEq('a line that comes in two pieces is one', '> run|ab', All);
+    Draws('a tab goes to the next eighth column', 'a'#9'b', 'a       b');
+
+    { ---- the demo of the author's picture ---- }
+    Fresh;
+    Put(DEMO);
+    Put('', True);
+    C.Say('> finished (0)', True);
+    CheckEqInt('the demo has twenty rows, between the two notes', 22, C.Count);
+    CheckEq('  the note before it stays', '> run', C.LineText(0));
+    CheckEq('  the title is at column 3', '  Phosphor BASIC', C.LineText(1));
+    CheckEq('  two things of one row are in it', '  foreground             attributes', C.LineText(3));
+    CheckEq('  done is on the last row', '  done.', C.LineText(20));
+    CheckEq('  and the note is under it', '> finished (0)', C.LineText(21));
+    Check('  it is a drawing', C.Drawn and C.Addressed);
+    R := C.LineRuns(1);
+    CheckEqInt('  the title is one run after the space', 2, Length(R));
+    CheckEqInt('  that begins at its first letter', 3, R[1].Start);
+    CheckEqInt('  and has all of it', 14, R[1].Size);
+    Check('  bold, in colour 14', (R[1].Pen.Fore = 14) and (R[1].Pen.Styles = [csBold]));
+    R := C.LineRuns(4);
+    CheckEqInt('  colour 0 is a colour', 0, R[1].Pen.Fore);
+    CheckEqInt('  and what follows the reset has none', INK_NONE, R[2].Pen.Fore);
+
+    { ---- the same bytes, however they are cut ---- }
+    Fresh;
+    for I := 1 to Length(DEMO) do
+      Put(DEMO[I]);
+    CheckEq('byte by byte it is the same drawing', '  Phosphor BASIC', C.LineText(1));
+    CheckEq('  to the end', '  done.', C.LineText(20));
+    Fresh;
+    C.Print('a'#$C3, False);
+    CheckEq('half of a character waits', '> run|a', All);
+    C.Print(#$A9'b', False);
+    CheckEq('  for the other half', '> run|a'#$C3#$A9'b', All);
+    C.Print(#$C3, True);
+    CheckEq('  and at the end of the line it is a bad one', '> run|a'#$C3#$A9'b'#$EF#$BF#$BD, All);
+
+    { ---- the cursor ---- }
+    Draws('what is written over is replaced', 'abcdef~[1;3HXY', 'abXYef');
+    Draws('home', 'abc~[HZ', 'Zbc');
+    Draws('up and right', #10#10'~[2A~[3Cx', '   x|');
+    Draws('down does not go below the screen', '~[99Bx~[1;1Hy',
+      'y' + StringOfChar('|', CONSOLE_ROWS - 1) + 'x');
+    Draws('left stops at the first column', 'ab~[9Dc', 'cb');
+    Draws('save and restore', 'ab~7cd~[5;5H~8X', 'abXd');
+    Draws('a carriage return goes over the line', '10%'#13'20%', '20%');
+    Check('  and that is drawing', C.Drawn);
+    Draws('a backspace goes back', 'ab'#8'c', 'ac');
+    Fresh;
+    Put('~[45;1Hx');
+    CheckEqInt('a row past the thirtieth makes the screen taller', 46, C.Count);
+    Fresh;
+    Put('~[9999;9999Hx');
+    CheckEqInt('  but not without end', 1 + CONSOLE_MOST_ROWS, C.Count);
+    CheckEqInt('  nor is a line', CONSOLE_MOST_COLUMNS, Length(C.LineText(C.Count - 1)));
+
+    { ---- erasing ---- }
+    Draws('to the end of the line', 'abcdef~[1;3H~[K', 'ab');
+    Draws('to its beginning', 'abcdef~[1;3H~[1K', '   def');
+    Draws('all of it', 'abc'#10'def~[2K', 'abc|');
+    Draws('to the end of the screen', 'ab'#10'cd'#10'ef~[1;2H~[J', 'a');
+    Draws('a clear leaves nothing of the frame before', '~[2J~[Hone'#10'two~[2J~[Hthree', 'three');
+    Fresh;
+    Put('~[44m~[2J~[H');
+    CheckEqInt('a clear with a colour behind fills the screen', 1 + CONSOLE_ROWS, C.Count);
+    R := C.LineRuns(CONSOLE_ROWS);
+    CheckEqInt('  to its last column', CONSOLE_COLUMNS, R[0].Size);
+    CheckEqInt('  with that colour', 4, R[0].Pen.Back);
+
+    { ---- pens ---- }
+    Fresh;
+    Put('~[1;4;31;103mA~[22;24mB~[39;49mC~[7mD~[27;38;5;196mE~[38;2;1;2;3mF~[mG');
+    R := C.LineRuns(1);
+    CheckEqInt('each pen is a run', 7, Length(R));
+    Check('  many in one sequence', (R[0].Pen.Fore = 1) and (R[0].Pen.Back = 11) and
+      (R[0].Pen.Styles = [csBold, csUnderline]));
+    Check('  taken off by name', (R[1].Pen.Fore = 1) and (R[1].Pen.Styles = []));
+    Check('  back to no colour', (R[2].Pen.Fore = INK_NONE) and (R[2].Pen.Back = INK_NONE));
+    Check('  inverse', R[3].Pen.Styles = [csInverse]);
+    CheckEqInt('  one of the 256', INK_RGB or $FF0000, R[4].Pen.Fore);
+    CheckEqInt('  one of all', INK_RGB or $010203, R[5].Pen.Fore);
+    Check('  an empty one is a reset', SamePen(R[6].Pen, R[2].Pen));
+
+    { ---- what is not known is not shown ---- }
+    Draws('modes, titles and unknown sequences', 'a~[?1049h~[5 q~]0;title'#7'b~]2;x~\c~[99z~=d', 'abcd');
+    Draws('a sequence broken by text', 'a~[3'#1'b', 'ab');
+    Draws('control characters', 'a'#0#1#7'b', 'ab');
+
+    { ---- wide characters ---- }
+    Fresh;
+    Put(#$E6#$BC#$A2'x~[1;2HZ');
+    CheckEq('half of a wide character leaves a space', '> run| Zx', All);
+
+    { ---- the drawing and what is said beside it ---- }
+    Fresh;
+    Put('~[2J~[Hab');
+    C.Say('> stopped at line 3', True);
+    Put('cd'#10'ef');
+    CheckEq('what is said waits under the drawing', '> run|abcd|ef|> stopped at line 3', All);
+    Put('~[2J~[Hz');
+    CheckEq('  and a clear does not take it', '> run|z|> stopped at line 3', All);
+    C.StartRun;
+    C.Say('> run again', True);
+    Put('~[2J~[Hw');
+    CheckEq('another run has a screen of its own', '> run|z|> stopped at line 3|> run again|w', All);
+    Check('  and begins with no colour', C.LineRuns(4)[0].Pen.Fore = INK_NONE);
+
+    { ---- a screen that is full, and a pane that is ---- }
+    Fresh;
+    Put('~[2J~[H');
+    for I := 1 to CONSOLE_ROWS + 5 do
+      Put(IntToStr(I), True);
+    Put('~[HX');
+    CheckEq('a full screen goes up', 'X', C.LineText(C.Top));
+    CheckEq('  and what went by is kept', '6', C.LineText(C.Top - 1));
+    C.Clear;
+    C.TakeChanges(Gone, First);
+    for I := 1 to 1000 do
+      Put(IntToStr(I), True);
+    Check('no more lines than it was told', C.Count <= 110);
+    CheckEq('  the newest are the ones that stay', '1000', C.LineText(C.Count - 1));
+    C.TakeChanges(Gone, First);
+    CheckEqInt('  and it says how many went', 1000, Gone + C.Count);
+    CheckEqInt('  all is new to who never looked', 0, First);
+    Put('x', True);
+    C.TakeChanges(Gone, First);
+    CheckEqInt('  and after that, only what is', C.Count - 1, First);
+    for I := 1 to 1000 do
+      C.Say(IntToStr(I), True);
+    Check('nor of what is said', C.Count <= 110);
+    Put('~[H');
+    for I := 1 to 1000 do
+      C.Say(IntToStr(I), True);
+    Check('  under a drawing', C.Count <= 110);
+    CheckEq('  the newest too', '1000', C.LineText(C.Count - 1));
+  finally
+    C.Free;
+  end;
+
+  Check('plain text does not draw', not DrawsOnScreen('abc'#13#10'def'#9#10'x'#13));
+  Check('a sequence does', DrawsOnScreen('a'#27'[2J'));
+  Check('and a line written over', DrawsOnScreen('10%'#13'20%'));
+  Check('and a backspace', DrawsOnScreen('a'#8));
+
+  for I := 0 to 15 do
+  begin
+    { Colour 0 on the dark and the two whites on the light are what they are everywhere. }
+    if I <> 0 then
+      Check(Format('colour %d can be seen on the dark', [I]),
+        ContrastOf(ConsoleColor(I, True), LookColors(True).Paper) >= 3);
+    if not (I in [7, 15]) then
+      Check(Format('colour %d can be seen on the light', [I]),
+        ContrastOf(ConsoleColor(I, False), clWhite) >= 3);
+  end;
+  Check('a colour in full is itself', ConsoleColor(INK_RGB or $112233, True) = TColor($332211));
+end;
+
 begin
   WriteLn('PhosphorIDE unit checks');
 
   TestLook;
+  TestConsole;
 
   TestMessages;
   TestLanguage;

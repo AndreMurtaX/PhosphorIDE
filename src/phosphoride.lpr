@@ -326,6 +326,7 @@ begin
         [FrmMain.ActAssistant.ShortCut, FrmMain.Assistant.Report]));
       Report.Add('text from the assistant: ' + ReplacedTexts);
       Report.Add('editing keys: ' + KeysOfFields);
+      Report.Add('a program that draws: ' + FrmMain.DrawnReport);
 
       Application.CreateForm(TFrmAbout, FrmAbout);
       Report.Add(Format('about form: ok, %d components', [FrmAbout.ComponentCount]));

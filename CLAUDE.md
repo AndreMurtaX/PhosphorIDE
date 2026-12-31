@@ -47,7 +47,7 @@ Nothing is done on a claim. An increment is complete when all five hold:
    pass `-vewn` in `CustomOptions`; a note is a defect until proven cosmetic, and it is
    never suppressed.
 2. **Two binaries, and they answer different questions.**
-   `bin/phosphoridetest` is **all green** -- 1663 checks on Windows and 1650 on Linux and macOS on 2026-12-30, exit 0: the
+   `bin/phosphoridetest` is **all green** -- 1765 checks on Windows and 1752 on Linux and macOS on 2026-12-31, exit 0: the
    thirteen are about servers and drives, which only Windows has. The count is
    printed; if it went down, something was deleted. It is HERMETIC: it spawns
    nothing, needs no other repository, and runs the same on a machine that has
@@ -64,7 +64,7 @@ Nothing is done on a claim. An increment is complete when all five hold:
    tests `uphosphormsg.pas` against strings THIS repository wrote down; this one
    is the only thing that notices when the host rewords a message, renumbers an
    exit code or moves a diagnostic to stdout, each of which silently breaks
-   jump-to-error while all 1663 of those checks stay green. It **exits 77 and says
+   jump-to-error while all 1765 of those checks stay green. It **exits 77 and says
    so** when no host is found, because a check that quietly does not run reads as
    a pass; `--require-host` removes the skip, and CI passes it because the binary
    is built two steps earlier there.
@@ -348,6 +348,14 @@ the bar.
   the identity**, over a table of shapes. A replace across a tree is exactly a split, a
   change to some lines and a join, so if that holds, the lines nobody touched cannot move.
 
+- **THE OUTPUT PANE HAS A SCREEN, and `uphosphorconsole` is all of it.** Until 2026-12-31 a
+  program that used `cls$` or `at$` was one line of escape codes. The unit has no LCL, so a
+  rule about cursors goes there with its check; `uconsoleview` only shows it, and only once a
+  program draws, because `tools/lane` and a screen reader can read the memo and not a SynEdit.
+  Whatever is printed or said in the pane goes through `AppendOutput` and `AddOutput`, which
+  tell both. `TPhosphorRunner.Screen` hands over a line without an end, and is off for the
+  REPL. `python tools/lane/console.py` runs programs that draw; with a folder, it takes
+  pictures of them.
 - **Bytes from the child are passed through untouched.** The host emits UTF-8 and the
   LCL wants UTF-8. Any "helpful" conversion -- `SysToUTF8`, a CP1252 round trip --
   corrupts exactly the strings Phosphor is careful about.
@@ -499,7 +507,7 @@ the bar.
   already knows that Windows is case-insensitive and Linux is not, which is one fewer
   platform rule spelled out by hand. Three sites depend on it:
   `uphosphorhost.pas:223` (de-duplicating host candidates),
-  `uphosphorsettings.pas:343` (the recent list) and `umainform.pas:1143` (is this file
+  `uphosphorsettings.pas:343` (the recent list) and `umainform.pas:1170` (is this file
   already open -- get it wrong and two tabs of one file quietly diverge).
 - **A discovered host path is never written back to the settings.** Empty `HostPath`
   means "search on every start". Writing a lucky guess back freezes a decision the user
@@ -537,7 +545,7 @@ marked 2026-09-16 were paid for driving it.
   window creates its first tab from `FormCreate`, before it is on screen, so the file
   named on the command line was reported as unopenable with the focus error as its
   reason. Focus is asked for once there is somewhere to put it: `FormShow` does it.
-  (`umainform.pas:467-479`.)
+  (`umainform.pas:474-486`.)
 - **A test program that links the LCL but must run headless names the widgetset unit
   directly.** `InterfaceBase` plus `Win32Int`/`Gtk2Int`, never `Interfaces`, whose
   initialisation opens the display before `main`. The technique is Phosphor's and the

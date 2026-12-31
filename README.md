@@ -159,6 +159,14 @@ answer is a guess. The reader threads never touch the LCL; they append bytes to 
 guarded buffer and the timer turns those into whole lines, because a parser handed
 half of `phosphor: x.bas:2: unexpected token` finds no error at all.
 
+**A program that draws is drawn.** Output that moves the cursor, clears the screen or asks
+for a colour -- the CRT package: `cls$`, `at$`, `color$`, `bold$` and the others -- is shown
+as a terminal would, in the same pane, which gets taller for it and goes back when the next
+program only prints. The colours follow the light or the dark window. What it is not is a
+keyboard: a program run here has a pipe for its input, so `INPUT` is answered in the box
+below, and `getkey$`, `inkey$` and `keypressed` have no keys to read. Run a program that
+needs those in a terminal: `phosphor run game.bas`.
+
 **Diagnostics are parsed, not just printed.** The host emits exactly one diagnostic
 per failed run -- the engine stops at the first error -- shaped
 `phosphor: <path>:<line>: <message>`, and `uphosphormsg` knows the three other shapes

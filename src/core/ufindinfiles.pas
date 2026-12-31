@@ -518,7 +518,7 @@ begin
     FOnHits(Self, Hits);
 
   { ASK WHETHER IT FINISHED **AFTER** TAKING WHAT IT LEFT, which is the ordering
-    rule at uphosphorrun.pas:687-696 written the other way round -- there the
+    rule at uphosphorrun.pas:704-713 written the other way round -- there the
     question comes first because the reader can deposit and end between the two
     reads. Here the thread sets FFinished LAST, after its final Deposit, so
     reading the buffer first and the flag second cannot lose a batch either. }

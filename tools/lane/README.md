@@ -115,6 +115,7 @@ generic driver existed, with the steps baked into the PowerShell.
 | `steps-fold.txt` + `folding.bas` | folding: four nested blocks with markers, four legal lines that only LOOK like blocks and get none, and a collapse that stops at `end function` rather than at the end of the file |
 | `steps-repl.txt`, `steps-repl-linux.txt` | the REPL pane: the prompt arriving as an unterminated tail, 42, a variable surviving the line, the continuation prompt, an error in the transcript, Up and Down, End leaving no child behind, and a run beside a live prompt |
 | `fieldkeys.py`, `steps-fieldkeys-linux.txt` | Ctrl+V, C, X, Z and Y in a field and in the text. The Windows one runs in a window station of its own: nothing on the screen, and not the clipboard of the person. The Linux one saves the fixture, so give it a copy |
+| `console.py` | Programs that draw with the CRT package, run with F9 and read back from the Output pane: a drawing, one that never ends a line, and plain text. In a window station of its own too. With a folder it takes pictures of them, dark and light |
 | `repl-probe.py` | speaks to the REPL over pipes with no editor involved -- how it was found that stderr is buffered on Unix (`docs/phosphor-repl-debt.md`) |
 | `steps-outline-linux.txt` | the same under gtk2, including the Go to Definition dialog through `popshot` |
 | `steps-outline.txt` + `outline.bas` | the outline pane and F12: ten definitions including two on one line, a click that keeps the keyboard, a jump, and the three answers F12 gives when there is nothing to jump to |
@@ -257,7 +258,7 @@ one green. How that went is the part worth keeping:
   strings the program does not say. They were REMOVED, not weakened until they
   passed, and each leaves a `# WAS:` line saying what it meant to claim.
 - One case cannot be checked here at all. The signature hint is a `THintWindow`
-  (`src/umainform.pas:453`) and gail does not describe it: measured by typing
+  (`src/umainform.pas:460`) and gail does not describe it: measured by typing
   `s = mid$(` and dumping every showing control -- no tool tip, no label, nothing
   carrying `mid$`. It declares `unassertable` with that reason, which prints on
   every run, and the Windows twin checks the feature where WM_GETTEXT can reach it.

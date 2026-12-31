@@ -384,6 +384,26 @@ downstream knows this is not yet a line to parse.
 A trailing CR is stripped there too, so a CRLF pipe on Windows and an LF pipe on
 Linux present the same string to everything downstream.
 
+### A program that draws
+
+The CRT package of Phosphor gives its control back as ANSI text and the program prints it, so
+the bytes of a drawing arrive in the same pipe as any output. `uphosphorconsole` is the
+terminal at this end: cells, a cursor, pens, and no window, so the tests have all of it.
+
+Two things in it are choices and not facts about terminals. A line never wraps, because the
+pane scrolls and a diagnostic is read better whole. And what is not of the program -- a note
+of the editor, a line of stderr -- waits under a drawing instead of going to the cursor, where
+the next frame would write over it.
+
+The rule of whole lines has one exception for it. An animation is `print` after `print` with
+no line break, and the drain waits for two quiet ticks before it shows such a line, so nothing
+of it was seen until it stopped. Once a run has drawn, `TPhosphorRunner` hands over what there
+is at each tick. Only stdout and only for a pane that has a screen: the diagnostic parser reads
+stderr, and still gets nothing but whole lines.
+
+**What is not there is the keyboard.** `getkey$` reads a terminal, a pipe is not one, and the
+package then answers that there is no key. That is Phosphor's to change, or a terminal's.
+
 ### Why no encoding conversion
 
 The host emits UTF-8. The LCL wants UTF-8. The bytes are passed through

@@ -34,7 +34,8 @@ uses
   uwatchlist,
   SynEditHighlighter,
   usynphosphor, uphosphorlang, udebugproto, udebugsession, uphosphoricons,
-  uphosphorcomplete, uphosphoroutline, uphosphorprogram, uphosphorrepl, ufindinfiles,
+  uphosphorcomplete, uphosphoroutline, uphosphorprogram, uphosphorrepl, uphosphorconsole, uconsoleview,
+  ufindinfiles,
   uphosphorfold, uaipanel,
   SynCompletion;
 
@@ -321,6 +322,12 @@ type
       it, and anything from the other stream starts a new line instead. Without
       the stream half of that, a diagnostic would be appended to the tail of a
       prompt. }
+    { All that the Output pane has; FConsoleView shows it once a program draws, and
+      MemoOutput until then. FPaneWas is the height of the pane before it was made taller
+      for a drawing, and FPaneMade the one that it was given; 0 when it was not. }
+    FConsole: TPhosphorConsole;
+    FConsoleView: TConsoleView;
+    FPaneWas, FPaneMade: Integer;
     FOutputOpen: Boolean;
     FOutputOpenKind: TRunStream;
 
@@ -601,6 +608,12 @@ type
     function StartHost(const AArgs: array of String; const AWhat: String): Boolean;
 
     procedure AddOutput(const AText: String);
+    procedure ClearOutput;
+    { Shows the drawing, if there is one; False when the plain pane is the one to write in. }
+    function ShowDrawing: Boolean;
+    procedure SetPaneHeight(AHeight: Integer);
+    procedure GrowPane;
+    procedure GivePaneBack;
     procedure AppendOutput(AKind: TRunStream; const AText: String;
       ACompleteLine: Boolean);
     procedure ScrollOutputToEnd;
@@ -643,6 +656,9 @@ type
     { This key belongs to the field that is focused. Public for --selftest. }
     function FieldHasKey(AKey: TShortCut): Boolean;
     function GutterPartCount: Integer;
+    { Draws in the Output pane as a program would and says what came of it; raises when it
+      is not what it should be. For --selftest. }
+    function DrawnReport: String;
 
     { AND WHAT --MEASURE-TYPING NEEDS, which is the editor a keystroke would
       arrive at. It is handed out rather than driven from in here because the
@@ -789,9 +805,15 @@ begin
   FSettings.Load;
 
   FHighlighter := TSynPhosphorSyn.Create(Self);
+  FConsole := TPhosphorConsole.Create(MaxOutputLines);
+  FConsoleView := TConsoleView.CreateFor(Self, FConsole);
+  FConsoleView.Visible := False;
+  FConsoleView.Align := alClient;
+  FConsoleView.Parent := TabOutput;
   BuildLook;
 
   FRunner := TPhosphorRunner.Create(Self);
+  FRunner.Screen := True;
   FRunner.OnOutput := @RunnerOutput;
   FRunner.OnFinished := @RunnerFinished;
   FRunner.OnStartFailed := @RunnerFailed;
@@ -837,9 +859,7 @@ begin
   { And a stored pane height taller than the window leaves the editor with no
     height at all -- and the splitter with nothing to drag, so there is no way
     back from it inside the program. }
-  PagesOutput.Height := Max(60, Min(FSettings.OutputPaneHeight, ClientHeight - 150));
-  { A taller pane reaches below the status bar, and Align then puts the bar over it. }
-  StatusBar1.Top := PagesOutput.Top + PagesOutput.Height + 1;
+  SetPaneHeight(Max(60, Min(FSettings.OutputPaneHeight, ClientHeight - 150)));
 
   ResolveHost;
   RefreshRecentMenu;
@@ -880,7 +900,10 @@ begin
       FSettings.WindowWidth := Width;
       FSettings.WindowHeight := Height;
     end;
-    FSettings.OutputPaneHeight := PagesOutput.Height;
+    if (FPaneMade > 0) and (PagesOutput.Height = FPaneMade) then
+      FSettings.OutputPaneHeight := FPaneWas
+    else
+      FSettings.OutputPaneHeight := PagesOutput.Height;
     FSettings.Save;
   end;
 
@@ -891,6 +914,10 @@ begin
     FDocs.Free;
   end;
   FProblemLines.Free;
+  { The view reads the console whenever it paints, so it goes first. }
+  FRunner.OnOutput := nil;
+  FreeAndNil(FConsoleView);
+  FreeAndNil(FConsole);
   { The search FIRST, because its destructor joins the walker thread and that
     thread deposits into a buffer this object owns. Freeing the rows out from
     under a thread that is still walking is the one ordering mistake available
@@ -1330,14 +1357,14 @@ procedure TFrmMain.ActUndoExecute(Sender: TObject);
 begin
   if FocusedField <> nil then
     FocusedField.Undo
-  else if ActiveDoc <> nil then
+  else if (ActiveDoc <> nil) and not FConsoleView.Focused then
     ActiveDoc.Edit.Undo;
 end;
 
 procedure TFrmMain.ActRedoExecute(Sender: TObject);
 begin
   { A field of the LCL has no redo, and the program is not what was asked for. }
-  if (FocusedField = nil) and (ActiveDoc <> nil) then
+  if (FocusedField = nil) and (ActiveDoc <> nil) and not FConsoleView.Focused then
     ActiveDoc.Edit.Redo;
 end;
 
@@ -1345,7 +1372,7 @@ procedure TFrmMain.ActCutExecute(Sender: TObject);
 begin
   if FocusedField <> nil then
     FocusedField.CutToClipboard
-  else if ActiveDoc <> nil then
+  else if (ActiveDoc <> nil) and not FConsoleView.Focused then
     ActiveDoc.Edit.CutToClipboard;
 end;
 
@@ -1353,6 +1380,8 @@ procedure TFrmMain.ActCopyExecute(Sender: TObject);
 begin
   if FocusedField <> nil then
     FocusedField.CopyToClipboard
+  else if FConsoleView.Focused then
+    FConsoleView.CopyToClipboard
   else if ActiveDoc <> nil then
     ActiveDoc.Edit.CopyToClipboard;
 end;
@@ -1364,7 +1393,7 @@ begin
     if not (FAssistant.InBox and FAssistant.PastePicture) then
       FocusedField.PasteFromClipboard;
   end
-  else if ActiveDoc <> nil then
+  else if (ActiveDoc <> nil) and not FConsoleView.Focused then
     ActiveDoc.Edit.PasteFromClipboard;
 end;
 
@@ -1738,7 +1767,7 @@ begin
 
   if FSettings.ClearOutputOnRun then
   begin
-    MemoOutput.Clear;
+    ClearOutput;
     ListProblems.Clear;
     FProblemLines.Clear;
   end;
@@ -1770,6 +1799,7 @@ begin
     action in the program that answers somewhere you cannot see. The switch that
     must NOT happen is the AUTOMATIC one in RunnerFinished. }
   PagesOutput.ActivePage := TabOutput;
+  FConsole.StartRun;
   AddOutput(Format('> %s', [AWhat]));
   Result := FRunner.Start(FHostPath, AArgs, WorkDir);
   RefreshStatus;
@@ -1942,6 +1972,8 @@ begin
     AddOutput('> killed')
   else
     AddOutput(Format('> %s (%d)', [PhosphorExitCodeText(AExitCode), AExitCode]));
+  if not FConsole.Addressed then
+    GivePaneBack;
 
   { The second half of a pack: only if the compile actually produced bytecode. }
   if (FPendingPackExe <> '') and (not AKilled) and (AExitCode = 0) then
@@ -2016,10 +2048,72 @@ begin
   end;
 end;
 
+procedure TFrmMain.ClearOutput;
+begin
+  FConsole.Clear;
+  MemoOutput.Clear;
+  FOutputOpen := False;
+  MemoOutput.Visible := True;
+  FConsoleView.Visible := False;
+  FConsoleView.ShowConsole;
+end;
+
+function TFrmMain.ShowDrawing: Boolean;
+begin
+  Result := FConsole.Drawn;
+  if not Result then
+    Exit;
+  if not FConsoleView.Visible then
+  begin
+    FConsoleView.Visible := True;
+    MemoOutput.Visible := False;
+  end;
+  if FConsole.Addressed then
+    GrowPane;
+  FConsoleView.Later;
+end;
+
+procedure TFrmMain.SetPaneHeight(AHeight: Integer);
+begin
+  PagesOutput.Height := AHeight;
+  { A taller pane reaches below the status bar, and Align then puts the bar over it. }
+  StatusBar1.Top := PagesOutput.Top + PagesOutput.Height + 1;
+end;
+
+{ A DRAWING IS MADE FOR A SCREEN, and the pane has some eight lines: of crt_demo.bas it
+  would show the end. So it gets the lines that a small screen has, once in each run and
+  never more than most of the window, and GivePaneBack undoes it. Whoever moves the splitter
+  has said what they want, and keeps it. }
+procedure TFrmMain.GrowPane;
+const
+  LINES_OF_A_SCREEN = 26;
+var
+  Wanted: Integer;
+begin
+  if FPaneMade > 0 then
+    Exit;
+  Wanted := PagesOutput.Height - FConsoleView.Height + FConsoleView.HeightOf(LINES_OF_A_SCREEN);
+  Wanted := Min(Wanted, ClientHeight * 6 div 10);
+  FPaneWas := PagesOutput.Height;
+  if Wanted > PagesOutput.Height then
+    SetPaneHeight(Wanted);
+  FPaneMade := PagesOutput.Height;
+end;
+
+procedure TFrmMain.GivePaneBack;
+begin
+  if (FPaneMade > 0) and (PagesOutput.Height = FPaneMade) then
+    SetPaneHeight(FPaneWas);
+  FPaneMade := 0;
+end;
+
 procedure TFrmMain.AddOutput(const AText: String);
 begin
   { The editor's own notes -- `> run x.bas`, `> finished (0)` -- always start a
     line of their own. }
+  FConsole.Say(AText, True);
+  if ShowDrawing then
+    Exit;
   FOutputOpen := False;
   MemoOutput.Lines.Add(AText);
   TrimOutput;
@@ -2031,6 +2125,13 @@ procedure TFrmMain.AppendOutput(AKind: TRunStream; const AText: String;
 var
   Last: Integer;
 begin
+  if AKind = rsStdOut then
+    FConsole.Print(AText, ACompleteLine)
+  else
+    FConsole.Say(AText, ACompleteLine);
+  if ShowDrawing then
+    Exit;
+
   Last := MemoOutput.Lines.Count - 1;
   if FOutputOpen and (FOutputOpenKind = AKind) and (Last >= 0) then
     MemoOutput.Lines[Last] := MemoOutput.Lines[Last] + AText
@@ -2286,7 +2387,11 @@ begin
   { Echoed into the output, because a console shows what was typed and a program
     that reads with INPUT does not print the answer back. Without the echo the
     transcript reads as if the program invented the value. }
-  AddOutput('< ' + EditInput.Text);
+  { On a drawing it goes where the cursor is, as a terminal would show it. }
+  if FConsole.Addressed then
+    AppendOutput(rsStdOut, EditInput.Text, True)
+  else
+    AddOutput('< ' + EditInput.Text);
   FRunner.SendInput(EditInput.Text);
   EditInput.Text := '';
 end;
@@ -4747,6 +4852,42 @@ begin
     Result := Doc.Edit;
 end;
 
+function TFrmMain.DrawnReport: String;
+var
+  Words: String;
+  Pen: TSynHighlighterAttributes;
+
+  procedure Must(const AWhat: String; AIsSo: Boolean);
+  begin
+    if not AIsSo then
+      raise Exception.Create('the console: ' + AWhat);
+  end;
+
+begin
+  ClearOutput;
+  AppendOutput(rsStdOut, 'plain', True);
+  Must('plain text left the plain pane', MemoOutput.Visible and not FConsoleView.Visible);
+  FConsole.StartRun;
+  Words := '';
+  Pen := nil;
+  AppendOutput(rsStdOut, #27'[2J'#27'[H'#27'[3;5H'#27'[92mgreen'#27'[0m', False);
+  AddOutput('> note');
+  FConsoleView.ShowConsole;
+  Must('the drawing is not shown', FConsoleView.Visible and not MemoOutput.Visible);
+  Must('its lines are not what was drawn', (FConsoleView.Lines.Count = 5) and
+    (FConsoleView.Lines[0] = 'plain') and (FConsoleView.Lines[3] = '    green') and
+    (FConsoleView.Lines[4] = '> note'));
+  Must('the status bar is over the pane', StatusBar1.Top >= PagesOutput.Top + PagesOutput.Height);
+  Must('a word has no colour', FConsoleView.GetHighlighterAttriAtRowCol(Point(6, 4), Words, Pen) and
+    (Words = 'green') and (Pen.Foreground = ConsoleColor(10, DarkNow)));
+  Result := Format('%d lines in colour, ', [FConsoleView.Lines.Count]);
+  GivePaneBack;
+  ClearOutput;
+  Must('clearing it did not bring the plain pane back', MemoOutput.Visible and
+    not FConsoleView.Visible and (MemoOutput.Lines.Count = 0));
+  Result := Result + 'then plain again';
+end;
+
 function TFrmMain.GutterPartCount: Integer;
 var
   Doc: TEditorDoc;
@@ -4807,6 +4948,7 @@ begin
   L := LookColors(DarkNow);
   FHighlighter.ApplyTheme(DarkNow);
   ApplyAllEditorSettings;
+  FConsoleView.SetUp(FSettings.FontName, FSettings.FontSize);
   FCompletion.TheForm.BackgroundColor := L.Paper;
   FCompletion.TheForm.Color := L.Paper;
   FCompletion.TheForm.TextColor := L.Ink;
@@ -5193,6 +5335,15 @@ begin
     ActCopy.Enabled := Field.SelLength > 0;
     ActCut.Enabled := ActCopy.Enabled and not Field.ReadOnly;
     ActPaste.Enabled := not Field.ReadOnly;
+  end
+  else if FConsoleView.Focused then
+  begin
+    { Nobody writes in what a program drew, and the program below is not what is meant. }
+    ActUndo.Enabled := False;
+    ActRedo.Enabled := False;
+    ActCut.Enabled := False;
+    ActCopy.Enabled := FConsoleView.SelAvail;
+    ActPaste.Enabled := False;
   end
   else
   begin

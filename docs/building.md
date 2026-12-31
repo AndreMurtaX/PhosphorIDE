@@ -479,7 +479,7 @@ unit's initialization section can start a thread.
 
 **`CompareFilenames`, never `=` or `SameText`, for paths.** The LazUtils function already
 knows that Windows is case-insensitive and Linux is not. Two behaviours depend on getting
-this right: "is this file already open in a tab" (`src/umainform.pas:1143`) and the
+this right: "is this file already open in a tab" (`src/umainform.pas:1170`) and the
 recent-files list (`src/core/uphosphorsettings.pas:343`). Compare with `=` and Windows
 opens one file into two tabs; compare with `SameText` and Linux merges two genuinely
 different files.
@@ -488,7 +488,7 @@ different files.
 an AnsiString converted through the Windows system code page, so a path containing a
 non-ASCII character is mangled before the OS ever sees it and the child fails to start
 for a file that is plainly there. Trap 6, and both spawn sites obey it:
-`src/core/uphosphorrun.pas:566` for the run itself and `src/core/uphosphorhost.pas:118`
+`src/core/uphosphorrun.pas:576` for the run itself and `src/core/uphosphorhost.pas:118`
 for the `--version` probe.
 
 **Look at both widgetsets before shipping.** A layout that is right on win32 can collapse

@@ -100,7 +100,7 @@ type
   { Parked in fpAccept until the debuggee connects or the listening socket is
     closed under it. Closing the listener is how Stop wakes this thread; the
     accept then fails and the loop ends, which is the same wake-and-join
-    discipline uphosphorrun.pas:618-657 uses on the child's pipes. }
+    discipline uphosphorrun.pas:628-669 uses on the child's pipes. }
   TDebugAcceptThread = class(TThread)
   private
     FOwner: TDebugTransport;
@@ -491,7 +491,7 @@ var
   connected, ended, over: Boolean;
 begin
   { ASK WHETHER THE PEER FINISHED BEFORE TAKING WHAT IT LEFT -- the ordering rule
-    at uphosphorrun.pas:687-696. The other way round loses the last frames: the
+    at uphosphorrun.pas:704-713. The other way round loses the last frames: the
     reader can deposit and end between the two reads, and a drain that checked
     "ended" first would then return without collecting them. }
   FLock.Acquire();

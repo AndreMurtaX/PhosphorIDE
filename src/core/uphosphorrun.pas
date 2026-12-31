@@ -54,7 +54,7 @@ uses
   {$IFDEF UNIX}
   BaseUnix,     // FpFcntl and F_SetFd, same reason
   {$ENDIF}
-  Classes, SysUtils, ExtCtrls, Process, UTF8Process, syncobjs;
+  Classes, SysUtils, ExtCtrls, Process, UTF8Process, syncobjs, uphosphorconsole;
 
 type
   TRunStream = (rsStdOut, rsStdErr);
@@ -144,6 +144,9 @@ type
     FKilled: Boolean;
     FExitCode: Integer;
     FCommandLine: String;
+    FScreen: Boolean;
+    { This run has drawn, so a line of it may never end. }
+    FDraws: Boolean;
 
     FOnOutput: TRunOutputEvent;
     FOnFinished: TRunFinishedEvent;
@@ -215,6 +218,12 @@ type
     property Running: Boolean read GetRunning;
     property ExitCode: Integer read FExitCode;
     property CommandLine: String read FCommandLine;
+
+    { Whoever listens has a screen, and not only lines. Once the program draws on it, what
+      it printed is handed over at the next tick, ended or not: an animation is one line
+      without an end, and waiting for it to go quiet would show nothing until it stopped.
+      Off for the REPL, which has to see its prompt whole. }
+    property Screen: Boolean read FScreen write FScreen;
 
     property OnOutput: TRunOutputEvent read FOnOutput write FOnOutput;
     property OnFinished: TRunFinishedEvent read FOnFinished write FOnFinished;
@@ -548,6 +557,7 @@ begin
   FPartialErr := '';
   FPendingOut := '';
   FPendingErr := '';
+  FDraws := False;
   FIdleOut := 0;
   FIdleErr := 0;
   FCloseInputPending := False;
@@ -632,6 +642,8 @@ var
 begin
   Buf := APartial + AChunk;
   APartial := '';
+  if FScreen and (AKind = rsStdOut) and not FDraws then
+    FDraws := DrawsOnScreen(Buf);
 
   P := Pos(#10, Buf);
   while P > 0 do
@@ -662,6 +674,11 @@ begin
       if Assigned(FOnOutput) then
         FOnOutput(Self, AKind, Buf, True);
     end;
+  end
+  else if FDraws and (AKind = rsStdOut) and (Buf <> '') then
+  begin
+    if Assigned(FOnOutput) then
+      FOnOutput(Self, AKind, Buf, False);
   end
   else
     APartial := Buf;

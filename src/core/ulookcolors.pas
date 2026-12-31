@@ -48,6 +48,9 @@ function DesktopIsDark: Boolean;
 
 function LookColors(ADark: Boolean): TLookColors;
 
+{ What a program calls 0 to 15 on its console, or a colour of uphosphorconsole in full. }
+function ConsoleColor(AInk: LongInt; ADark: Boolean): TColor;
+
 { From 1 to 21, as WCAG counts it. }
 function ContrastOf(A, B: TColor): Double;
 { AHow of B over A, from 0 to 1. }
@@ -75,6 +78,22 @@ end;
 function Rgb(AValue: LongWord): TColor;
 begin
   Result := TColor(((AValue and $FF) shl 16) or (AValue and $FF00) or ((AValue shr 16) and $FF));
+end;
+
+function ConsoleColor(AInk: LongInt; ADark: Boolean): TColor;
+const
+  { Those of a terminal are made for black. On white the bright ones have to be darker, or
+    the yellow of a title is not there. }
+  INKS: array[Boolean, 0..15] of LongWord = (
+    ($000000, $CD3131, $107C10, $8A6A00, $0451A5, $BC05BC, $05707F, $8A8A8A,
+     $666666, $E03030, $0F8A3C, $A07400, $1B6FD0, $C230C2, $0A7F96, $FFFFFF),
+    ($000000, $E05252, $0DBC79, $C9C910, $3B82D8, $C94FC9, $11A8CD, $CCCCCC,
+     $808080, $F66060, $23D18B, $F5F543, $5AA5F5, $E07BE0, $29D8E8, $FFFFFF));
+begin
+  if (AInk >= 0) and (AInk <= 15) then
+    Result := Rgb(INKS[ADark, AInk])
+  else
+    Result := Rgb(LongWord(AInk) and $FFFFFF);
 end;
 
 function LookColors(ADark: Boolean): TLookColors;
