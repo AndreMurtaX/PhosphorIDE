@@ -29,6 +29,8 @@ type
   private
     FConsole: TPhosphorConsole;
     FRuns: TConsoleRuns;
+    { SynEdit of Lazarus 3.6 does not give back the line that it was handed. }
+    FText: String;
     FRun, FLength: Integer;
     { One for each pen that was seen: SynEdit keeps the one that it was given. }
     FKnown: TFPList;
@@ -118,6 +120,7 @@ begin
   inherited SetLine(NewValue, LineNumber);
   FRuns := FConsole.LineRuns(LineNumber);
   FRun := -1;
+  FText := NewValue;
   FLength := Length(NewValue);
   Next;
 end;
@@ -143,7 +146,7 @@ end;
 
 procedure TConsolePens.GetTokenEx(out TokenStart: PChar; out TokenLength: Integer);
 begin
-  TokenStart := PChar(CurrentLineText) + GetTokenPos;
+  TokenStart := PChar(FText) + GetTokenPos;
   TokenLength := 0;
   if GetEol then
     Exit;
