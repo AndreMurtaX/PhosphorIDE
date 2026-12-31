@@ -716,7 +716,7 @@ prose is a citation without a line number, and this one rotted in three weeks.
 
 It also said "Only frame 0 has a line to show; the engine does not record a call
 site per frame, so the callers are listed without one". That was true, was
-reported as a debt, and was **fixed in Phosphor on 2026-09-16** (`fce3db1`): the
+reported as a debt, and was **fixed in Phosphor on 2026-09-16** (`abaf6e7`): the
 data had been recorded all along in `TCallFrame.CallerStmtPC` and the repair was
 one accessor plus an off-by-one. Every frame carries its own call site now, the
 editor needed no change for it, and `tests/debug_protocol_test.py` asserts that no

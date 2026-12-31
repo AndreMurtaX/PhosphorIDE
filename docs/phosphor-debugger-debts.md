@@ -11,7 +11,7 @@ PDBP to the host with no editor involved** (`tools/lane/pdbp-probe.py`), and the
 mechanism of each was then read in the Phosphor sources rather than guessed. Neither
 changes the wire format: PDBP is unchanged and both ends stay conformant.
 
-**BOTH FIXED on 2026-09-16, in Phosphor `fce3db1`**, the same day they were written
+**BOTH FIXED on 2026-09-16, in Phosphor `abaf6e7`**, the same day they were written
 up, and measured from this side afterwards: a breakpoint on the first executed
 statement fires once, and a three-deep recursion reports `4, 7, 7, 7, 11` where it
 used to report `4, 0, 0, 0, 0`. The editor needed no change for either.
@@ -50,7 +50,7 @@ is the tell: that boundary *is* reached and *is* polled.
 ### Why, read rather than guessed
 
 *The sites below are named by ROUTINE, not by line, and describe them as they
-stood before `fce3db1`. They used to carry line numbers; by 2026-10-05 six of
+stood before `abaf6e7`. They used to carry line numbers; by 2026-10-05 six of
 the seven had drifted onto unrelated text -- an evaluator comment, a budget
 comment, a loop over globals -- while the citation gate stayed green, because
 its lock had fingerprinted whatever those lines said when it was written.*
@@ -127,7 +127,7 @@ The names and the depth are right; `variables` works for every one of those fram
 (`frame: 3` returns `n = 3`). Only the line is missing, which is what a call stack is
 mostly **for** — a pane can list the callers and cannot take you to any of them.
 
-The host says so itself, in `TDebugProto.DoStackTrace` (`host/console/phosphor.lpr`), before `fce3db1`: *"Only the innermost
+The host says so itself, in `TDebugProto.DoStackTrace` (`host/console/phosphor.lpr`), before `abaf6e7`: *"Only the innermost
 frame has a line this host can name: the VM keeps the boundary it stopped at, not a
 return line per frame."*
 

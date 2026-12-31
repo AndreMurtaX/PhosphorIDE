@@ -5,8 +5,8 @@
 > the repair was one branch in the host — was not: `FDbgMode` is private to
 > `TPhosphorVM`, so a host cannot see a pending step at all, and a host-only fix
 > would have left a 100%-reproducible half standing. It went in as a precedence
-> change in the engine (`95fb4fb`), which then caused a regression of its own in
-> the host's queue drain, closed by `bce5ceb`. The code quoted here is quoted as
+> change in the engine (`ff9cd0e`), which then caused a regression of its own in
+> the host's queue drain, closed by `c65e0e6`. The code quoted here is quoted as
 > it WAS; the line numbers it used to carry are gone on purpose, because a
 > quotation of old code must not be anchored to live lines. See
 > `../Phosphor/docs/dev-agent-playbook.md` for the round's retrospective.
@@ -76,7 +76,7 @@ looks like from outside.
 Two sites, each defensible alone, composing into a swallowed breakpoint.
 
 **One — the armed-line test is skipped when an interrupt is consumed**
-(`engine/PhosphorVM.pas`, in `DebugPoll`, as it stood at `95fb4fb^`):
+(`engine/PhosphorVM.pas`, in `DebugPoll`, as it stood at `ff9cd0e^`):
 
 ```pascal
   if InterlockedExchange(FDbgInterrupt, 0) <> 0 then
@@ -94,7 +94,7 @@ therefore makes the second `if` — the one that would have said `srBreakpoint` 
 unreachable. The stop is reported as `srPause`.
 
 **Two — the pause drain resumes without re-checking the line**
-(`host/console/phosphor.lpr`, the `srPause` branch, as it stood at `95fb4fb^`):
+(`host/console/phosphor.lpr`, the `srPause` branch, as it stood at `ff9cd0e^`):
 
 ```pascal
       if pending then InterruptRun();

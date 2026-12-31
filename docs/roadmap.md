@@ -610,7 +610,7 @@ reported to Phosphor and fixed there the same day, and needed no change here.
 other repository any more. Two things found on 2026-09-16 belong with it:
 
 - ~~Phosphor owes a fix: a breakpoint on the first statement is answered as installed
-  and never fires.~~ **Fixed 2026-09-16** in Phosphor `fce3db1`. It was the first
+  and never fires.~~ **Fixed 2026-09-16** in Phosphor `abaf6e7`. It was the first
   EXECUTED statement rather than line 1, which is why it survived a year: every
   fixture anyone writes opens with a comment. Reproduce the before-state with
   `tools/lane/first-statement-probe.py`.
@@ -1873,7 +1873,7 @@ here" outranks "this was wrong last time".
 
 ## 25. Phosphor: an expression the debugger can evaluate
 
-**DONE 2026-09-17**, in `C:/Dev/Phosphor` (`aae86e6`). The host answers `evaluate`
+**DONE 2026-09-17**, in `C:/Dev/Phosphor` (`7c89a16`). The host answers `evaluate`
 for a global, a local in a named frame and an expression that faults;
 `capabilities.evaluate` is true; and **this repository needed no change to discover
 it** -- `DecodeCapabilities` already read the key and `EncodeEvaluate` already wrote
@@ -1974,7 +1974,7 @@ came before.
 
 ## 26. Watches, and a breakpoint with a condition
 
-**DONE 2026-09-17**, across both repositories (Phosphor `1b38e9e`).
+**DONE 2026-09-17**, across both repositories (Phosphor `ceaf06a`).
 
 **THE WATCH PANE IS THE EIGHTH TAB**, and `uwatchlist.TWatchList` is where the
 thinking is -- LCL-free, so `phosphoridetest` pins every case without a window. A
@@ -2498,7 +2498,7 @@ because an item is something somebody has decided to do:
   seam, so a host cannot see a pending STEP at all -- a host-only fix would have left
   a 100%-reproducible half of the defect standing and every other embedder unfixed.
 
-  It went in over there as a precedence change in `DebugPoll` (`95fb4fb`): the
+  It went in over there as a precedence change in `DebugPoll` (`ff9cd0e`): the
   interrupt is still consumed unconditionally, in one InterlockedExchange, but it is
   ANSWERED FOR LAST, so a fact about where the program is -- an armed line, a pending
   step -- outranks a fact about the host's queue. 762/751/753 stops out of 1000 before;
@@ -2508,7 +2508,7 @@ because an item is something somebody has decided to do:
   Reporting the boundary under its most specific fact meant an interrupt landing on an
   armed line arrived as `breakpoint`, while the host's only queue drain was still keyed
   on `pause`. With an ordinary conditional mark whose condition was false, the editor's
-  Pause did nothing and every frame queued behind it died. Closed in `bce5ceb` by one
+  Pause did nothing and every frame queued behind it died. Closed in `c65e0e6` by one
   drain at every boundary whatever the reason, plus a new `daKeep` action -- "resume
   without deciding anything" -- because `daRun` also means *the user pressed Continue*
   and was cancelling steps in flight. The wire cases are in the sibling's
@@ -2532,7 +2532,7 @@ because an item is something somebody has decided to do:
 
 Three more belong to the sibling repository and not to this list: the host emits a
 **non-UTF-8 byte** on the `cannot write to` path and the comment that undercounted
-the `phosphor: %s:%d: %s` sites. **Both closed 2026-09-18** (`00f061e`), and the
+the `phosphor: %s:%d: %s` sites. **Both closed 2026-09-18** (`c3f0313`), and the
 first one was reported with the wrong cause: it was not a localised RTL message but
 the RTL stamping EVERY output text file with the console codepage when it opens it,
 so all ~107 `Writeln(StdErr, ...)` in that host were transcoded, whatever was in

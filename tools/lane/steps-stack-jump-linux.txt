@@ -46,7 +46,7 @@ wait 900
 # `LINE: COL` -- `Format('%d: %d', [Doc.CaretLine, Doc.CaretCol])` in
 # RefreshStatus -- and it read `4: 1` a moment ago, because the stop jumped there
 # itself. Line 11 of deep.bas is `total = down(3)`: the call site the (main) frame
-# reports, and the line Phosphor owed until fce3db1. GotoSource asks for column 1
+# reports, and the line Phosphor owed until abaf6e7. GotoSource asks for column 1
 # for everything that did not come from the outline, so the column is exact.
 # Red if the (main) row carries no line (ListStackDblClick then does nothing, by
 # design), if the double-click missed the row, or if the jump used the innermost

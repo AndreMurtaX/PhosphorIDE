@@ -718,7 +718,7 @@ program standing still, and the host refuses to answer about either while one ru
 
 Two debts this repository found by DRIVING the host, reported with their mechanism
 in [`docs/phosphor-debugger-debts.md`](docs/phosphor-debugger-debts.md), and **both
-fixed in Phosphor on 2026-09-16** (`fce3db1`):
+fixed in Phosphor on 2026-09-16** (`abaf6e7`):
 
 - ~~A breakpoint on the first statement is reported installed and never fires.~~ It
   was never "line 1" -- it was the first EXECUTED statement, and a file opening with a

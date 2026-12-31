@@ -119,9 +119,9 @@ that would catch a regression here are `tests/suite/54_onerror_reentrancy` and
 
 *Measured.* `TPhosphorRegistry.IndexOfKey` is `for i := 0 to FCount - 1 do if FKeys[i] =
 AKey then Exit(i)` with no index (`PhosphorRegistry.pas#TPhosphorRegistry.IndexOfKey`,
-as of Phosphor b4f9f71). `Resolve` enumerates `for mask := 0 to (1 shl k) - 1`, calls `IndexOfKey`
+as of Phosphor aa7359b). `Resolve` enumerates `for mask := 0 to (1 shl k) - 1`, calls `IndexOfKey`
 once per mask and builds a fresh key each time (all three in
-`PhosphorRegistry.pas#TPhosphorRegistry.Resolve`, as of Phosphor b4f9f71). The VM calls `Resolve`
+`PhosphorRegistry.pas#TPhosphorRegistry.Resolve`, as of Phosphor aa7359b). The VM calls `Resolve`
 per `opCall` (`PhosphorVM.pas#TPhosphorVM.ExecFrom`) with **no cache**. The full host registers ~1230 keys.
 
 300,000 iterations of the same loop, shipped binary:
@@ -155,7 +155,7 @@ moved.
 ## A3. `str$` loses Double precision with no escape hatch
 
 *Measured.* `vkDouble: Result := FloatToStr(V.Num, InvariantFS)` -- FPC's 15-significant-digit
-default (`PhosphorValue.pas#ValToStr`, as of Phosphor b4f9f71). A loop computing 200 Doubles (`x = x*1.0000001 +
+default (`PhosphorValue.pas#ValToStr`, as of Phosphor aa7359b). A loop computing 200 Doubles (`x = x*1.0000001 +
 0.000000123`) and comparing `val(str$(x))` to `x` reports **196 of 200 changed**.
 
 `print #` then `input #` is the documented way to persist a number, and it alters every
@@ -235,7 +235,7 @@ is an identifier, say that this loop's variable does not belong there.
 ## A6. The dictionary is a linear array
 
 *Measured.* `TPhosphorDict.IndexOf` is `for i := 0 to Count - 1 do if Keys[i] = AKey then
-Exit(i)` (`PhosphorDictLib.pas#TPhosphorDict.IndexOf`, as of Phosphor b4f9f71), called by `SetVal` on
+Exit(i)` (`PhosphorDictLib.pas#TPhosphorDict.IndexOf`, as of Phosphor aa7359b), called by `SetVal` on
 every set (`PhosphorDictLib.pas#TPhosphorDict.SetVal`) and by
 `Remove` on every delete. Inserting n distinct keys with `dict_set@`: **n=8000 352 ms,
 n=16000 956 ms, n=32000 3169 ms** -- quadratic.
@@ -327,7 +327,7 @@ println "after"
 ```
 
 The seam is nil in `host/console/phosphor.lpr`, with the exemption recorded at
-`scripts/check-seams.py#EXEMPT` (as of Phosphor b4f9f71).
+`scripts/check-seams.py#EXEMPT` (as of Phosphor aa7359b).
 
 **Do:** about fifteen lines in `phosphor.lpr` filling `OnBreakpoint`, writing one line per
 fired breakpoint to **stderr** in the diagnostic shape the host already uses. Delete the
@@ -352,10 +352,10 @@ under `phosphortest.lpr`, which stays exempt and installs no seam.
 compiled program carries **no variable names at all**: `TProgram` declares `VarCount` and
 `VarTypes` and no name table (`PhosphorOpcodes.pas#TProgram`); `TUserFunc` declares
 `Name, Entry, ParamCount, LocalTypes, RetType` and no local names
-(`PhosphorOpcodes.pas#TUserFunc`) (as of Phosphor b4f9f71). The compiler *has* them and throws them
+(`PhosphorOpcodes.pas#TUserFunc`) (as of Phosphor aa7359b). The compiler *has* them and throws them
 away -- `FVarNames` (`PhosphorCompiler.pas#TPhosphorCompiler.FVarNames`) and
 `FLocalNames` (`PhosphorCompiler.pas#TPhosphorCompiler.FLocalNames`) are compiler fields
-only (as of Phosphor b4f9f71).
+only (as of Phosphor aa7359b).
 
 **Do:**
 
@@ -379,7 +379,7 @@ only (as of Phosphor b4f9f71).
   debug seam is on the stack; document that lifetime the way `ContainFaults` documents
   its own;
 - **`TPhosphorEngine` does not keep a handle on the running VM** -- `Run` creates it as a
-  local (`PhosphorEngine.pas#TPhosphorEngine.Run`, as of Phosphor b4f9f71). Add a private `FLiveVM`,
+  local (`PhosphorEngine.pas#TPhosphorEngine.Run`, as of Phosphor aa7359b). Add a private `FLiveVM`,
   set immediately after
   `ConfigureVM`, and cleared **in the existing `finally`**, not after the `if`, or an
   accessor called after the run reads a freed VM;
@@ -482,7 +482,7 @@ All of it in `host/console/phosphor.lpr`, beside the existing subcommand dispatc
 (`phosphor.lpr#RunCommandLine`, with its `compile` and `pack` branches as the
 template). The engine must not learn what JSON is -- and note that the boundary check is a
 uses-clause scan for platform and GUI units only (the `$forbidden` list of
-`scripts/build.ps1`, as of Phosphor b4f9f71; it now lives in `scripts/lib/boundary.ps1`),
+`scripts/build.ps1`, as of Phosphor aa7359b; it now lives in `scripts/lib/boundary.ps1`),
 so it would
 *not* catch `uses fpjson` in the engine. What keeps the protocol in the host is the
 architecture rule, not a gate. Keep it there anyway.
@@ -549,7 +549,7 @@ call stack reports.
   violation and `Pop`'s deliberate underflow contract. Profile first; land it alone.
 - **Do not widen `coverage.py`'s glob to `host/gui/libs` and then relax its pass
   condition.** It prints *"every registered function is exercised by a test"* while its
-  libs list (`scripts/coverage.py#main`, as of Phosphor b4f9f71) never reaches `host/gui/libs`. Widen it, take the red, close each
+  libs list (`scripts/coverage.py#main`, as of Phosphor aa7359b) never reaches `host/gui/libs`. Widen it, take the red, close each
   name. Turning a narrow-but-true claim into a broad-and-false one is the worse outcome.
 - **Do not renumber the exit codes** to give a syntax error its own. Carry the distinction
   in the message.

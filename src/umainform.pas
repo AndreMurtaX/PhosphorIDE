@@ -4507,7 +4507,7 @@ begin
 
           This was written because the host answered 0 for every caller -- it
           recorded no call site per frame -- and it is KEPT although Phosphor
-          fixed that the same afternoon (`fce3db1`). A frame with no line is
+          fixed that the same afternoon (`abaf6e7`). A frame with no line is
           still a legal answer from a conformant host, and this editor is right
           about the protocol rather than about one implementation of it. The
           whole of what the fix changed on this side is that the cells now have

@@ -130,7 +130,7 @@ Roadmap item 10, driven on both platforms against a three-deep recursion
 | | |
 | --- | --- |
 | the frames | five rows -- `down` four times and `(main)` -- captioned `Call Stack (5)` |
-| the line | shown for frame 0 only at the time, because the host answered `line: 0` for every caller; **since Phosphor `fce3db1`, later the same day, every frame carries its own call site** and the cells fill themselves |
+| the line | shown for frame 0 only at the time, because the host answered `line: 0` for every caller; **since Phosphor `abaf6e7`, later the same day, every frame carries its own call site** and the cells fill themselves |
 | selection | picking frame 3 asks the host for THAT frame's variables: `n = 3`, and the tab reads `Variables (3) in down #3` |
 | double-click | frame 0 moves the caret back from line 12 to line 4; a frame with no line does nothing, deliberately |
 | resuming | both panes empty the moment the state leaves `dsStopped`, verified on a program blocked in `line input` with the session still live |
@@ -150,7 +150,7 @@ the values would simply have been from a moment that had passed.
 Measured on 2026-09-16 by speaking PDBP to `phosphor debug --port` directly, with no
 editor involved, written up with their mechanism in
 [`phosphor-debugger-debts.md`](phosphor-debugger-debts.md), and **both fixed in
-Phosphor `fce3db1` that afternoon**:
+Phosphor `abaf6e7` that afternoon**:
 
 - ~~A breakpoint on the first statement is reported installed and never fires.~~ It
   was never line 1: it was the first EXECUTED statement, and this repository's own

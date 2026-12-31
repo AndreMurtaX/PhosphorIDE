@@ -32,7 +32,7 @@ shot 01-call-stack
 # program is stopped they read `Call Stack (5)` and `Variables (3)`.
 #
 # THREE CALLS DEEP PLUS THE OUTERMOST FRAME, and every one carries a LINE --
-# which is Phosphor fce3db1 seen from outside for the first time. Frame 0 is the
+# which is Phosphor abaf6e7 seen from outside for the first time. Frame 0 is the
 # stop, 1..3 are the recursive calls at line 7, and 4 is (main) at 11.
 uia Call Stack (5)
 uiarow DataItem:0 0|down|4|deep.bas
