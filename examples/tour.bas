@@ -31,6 +31,7 @@ println "a real path needs doubling: C:\\Users\\andre"
 println "or just use forward slashes: C:/Users/andre"
 println "tab" + "\t" + "separated"
 println "a doubled "" quote closes nothing"
+println "a escaped \" quote also closes nothing"
 
 ' --- built-in functions, in three availability tiers -------------------------
 ' The editor colours these differently, because they are not equally portable.
